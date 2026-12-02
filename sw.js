@@ -1,5 +1,5 @@
 /* Service worker: permite usar la Pokédex sin conexión. Las versiones nuevas esperan a que el usuario pulse «Actualizar». */
-const VERSION = 'v4.3.2';
+const VERSION = 'v4.4.0';
 const SHELL = 'pdx-shell-' + VERSION;
 const LIBS = 'pdx-libs-v1';
 const IMGS = 'pdx-img-v1';
@@ -57,7 +57,7 @@ self.addEventListener('fetch', e => {
   }
 
   // Imágenes de Pokémon: se guardan al verlas
-  if (url.hostname === 'raw.githubusercontent.com') {
+  if (url.hostname === 'raw.githubusercontent.com' && url.pathname.startsWith('/PokeAPI/')) {
     e.respondWith(caches.open(IMGS).then(async c => {
       const hit = await c.match(req);
       if (hit) return hit;

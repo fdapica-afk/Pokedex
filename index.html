@@ -588,7 +588,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.4.0';
+const APP_VERSION = '4.4.1';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -608,11 +608,12 @@ const OTHER = { Dapica03: 'Rulotgar', Rulotgar: 'Dapica03' };
    Meltan y Melmetal sí pueden salir con suerte, por eso no están aquí. */
 const UNTRADEABLE = [151, 251, 385, 386, 489, 490, 491, 492, 493, 494, 647, 648, 649, 718, 719, 720, 721, 801, 802, 807, 893, 1025];
 
-/* Pokémon que todavía NO han salido en Pokémon GO (lista a 19-10-2026).
-   Cuando salga uno nuevo, basta con quitar su número de aquí y aparecerá solo en la app. */
+/* Pokémon que todavía NO han salido en Pokémon GO (lista a 06-12-2026).
+   Ya no hace falta tocarla: en cuanto uno aparece en incursiones, huevos, investigación
+   o un evento activo (datos de Leek Duck), la app lo da por salido y lo muestra sola. */
 const UNRELEASED = [
   489, 490, 493,                                            // Sinnoh: Phione, Manaphy, Arceus
-  746, 771, 772, 773, 801,                                  // Alola: Wishiwashi, Pyukumuku, Código Cero, Silvally, Magearna
+  746, 772, 773, 801,                                       // Alola: Wishiwashi, Código Cero, Silvally, Magearna
   833, 834, 868, 869, 871, 875, 878, 879, 880, 881, 882, 883, 896, 897, 898, // Galar
   902,                                                      // Hisui: Basculegion
   951, 952, 953, 954, 963, 964, 967, 976, 981, 984, 985, 986, 987, 988, 989, // Paldea
@@ -725,6 +726,8 @@ async function loadData() {
   const d = await r.json();
   const tps = t => [...t].map(c => parseInt(c, 36));
   d.P.forEach(p => FROM.set(p[0], p[5]));
+  const live = await fetchLive();
+  releaseFromLive(live.data);
   SPECIES = d.P.filter(p => !HIDDEN.has(p[0])).map(([id, name, t, gen, chain, from]) => ({
     id, key: String(id), name, n: norm(name), types: tps(t), gen, chain, from, region: regionOf(id), forms: []
   }));
@@ -736,7 +739,7 @@ async function loadData() {
     s.forms.push(f); FORMS.push(f); BY_KEY.set(f.key, f);
   });
   SPECIES.forEach(s => s.forms.sort((a, b) => FORM_ORDER[a.cat] - FORM_ORDER[b.cat] || a.pid - b.pid));
-  await loadLive();
+  buildLive(live.data, live.manual);
 }
 
 /* ================= 🔥 EVENTOS EN VIVO =================
@@ -775,7 +778,7 @@ function trTask(t) {
     .replace(/ with Weather Boost/g, ' potenciados por el clima').replace(/ Eggs?\b/g, ' huevos').replace(/ gifts? to friends/g, ' regalos a amigos').replace(/ gifts?/g, ' regalos')
     .replace(/ Berries/g, ' bayas').replace(/ Berry/g, ' baya').replace(/ Pokémon/g, ' Pokémon');
 }
-async function loadLive() {
+async function fetchLive() {
   let data = null;
   try {
     const [ev, rd, eg, rs] = await Promise.all(['events', 'raids', 'eggs', 'research'].map(f => fetch(SD + f + '.min.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); })));
@@ -784,7 +787,26 @@ async function loadLive() {
   } catch { try { data = JSON.parse(localStorage.getItem('pdxl_live') || 'null'); } catch {} }
   let manual = null;
   try { const e = await (await fetch('eventos.json?t=' + Date.now(), { cache: 'no-store' })).json(); if (Date.now() <= new Date(e.hasta + 'T23:59:59').getTime()) manual = e; } catch {}
-  buildLive(data, manual);
+  return { data, manual };
+}
+/* Debuts automáticos: si un Pokémon de la lista UNRELEASED ya sale en el juego, deja de ocultarse (y se recuerda). */
+function releaseFromLive(data) {
+  let rel = [];
+  try { rel = JSON.parse(localStorage.getItem('pdxl_rel') || '[]'); } catch {}
+  if (data) {
+    const now = Date.now(), seen = new Set();
+    data.rd.forEach(r => seen.add(dexOf(r.image)));
+    data.eg.forEach(e => seen.add(dexOf(e.image)));
+    data.rs.forEach(t => (t.rewards || []).forEach(r => seen.add(dexOf(r.image))));
+    data.ev.forEach(e => {
+      if (!e.start || new Date(e.start) > now || (e.end && new Date(e.end) < now)) return;
+      const x = e.extraData || {};
+      [...(x.raidbattles?.bosses || []), ...(x.spotlight?.list || (x.spotlight ? [x.spotlight] : [])), ...(x.communityday?.spawns || [])].forEach(b => seen.add(dexOf(b.image)));
+    });
+    UNRELEASED.forEach(id => { if (seen.has(id) && !UNTRADEABLE.includes(id) && !rel.includes(id)) rel.push(id); });
+    try { localStorage.setItem('pdxl_rel', JSON.stringify(rel)); } catch {}
+  }
+  rel.forEach(id => { if (!UNTRADEABLE.includes(id)) HIDDEN.delete(id); });
 }
 function buildLive(data, manual) {
   EV = new Map(); UPCOMING = [];
@@ -1785,7 +1807,7 @@ function renderCompare() {
     <div class="sh-body">
       <div class="box"><p class="muted">Faltan a los dos: <b style="color:var(--tx)">${both}</b>. Intercambiarlos entre vosotros os da a ambos la oportunidad de que salgan con suerte.</p></div>
       <div class="reg">${rows}</div>
-      <p class="muted" style="font-size:11px">Igual que en el juego, no se incluyen los que no se pueden intercambiar (Mew, Celebi, Zygarde…), ni los ${UNRELEASED.filter(id => !UNTRADEABLE.includes(id)).length} que aún no han salido en Pokémon GO.</p>
+      <p class="muted" style="font-size:11px">Igual que en el juego, no se incluyen los que no se pueden intercambiar (Mew, Celebi, Zygarde…), ni los ${UNRELEASED.filter(id => HIDDEN.has(id) && !UNTRADEABLE.includes(id)).length} que aún no han salido en Pokémon GO.</p>
     </div>`;
 }
 

@@ -86,6 +86,10 @@ body.m-all .card.c .chk span{background:var(--accent);border-color:var(--accent)
 .chip-sep{width:1px;background:var(--line);flex:none;margin:4px 2px}
 .summary{max-width:1200px;margin:0 auto;padding:6px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--tx3)}
 .summary b{color:var(--tx)}
+.sobran{max-width:1200px;margin:4px auto 0;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
+.sobran span{flex:1;min-width:0;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);border-radius:10px;padding:7px 9px;line-height:1.3}
+.sobran button{font-size:12px;font-weight:800;padding:8px 10px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--tx);white-space:nowrap}
+.sobran button.del{background:#dc2626;border-color:#dc2626;color:#fff}
 .summary .acts{display:flex;gap:6px}
 .sbtn{display:flex;align-items:center;gap:5px;padding:6px 10px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);font-size:12px;color:var(--tx2)}
 .sbtn svg{width:15px;height:15px}
@@ -536,6 +540,7 @@ body.light .qi button.c1{color:#5b21b6}
       </div>
     </section>
 
+    <div id="sobranBar" class="sobran hidden"></div>
     <div class="summary">
       <div><b id="sumCount">0</b> <span id="sumLabel">Pokémon</span></div>
       <div class="acts">
@@ -592,7 +597,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.6.4';
+const APP_VERSION = '4.7.0';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -951,9 +956,10 @@ function write(changes, extraTop = {}) {
 
 /* ---------- ↩️ Deshacer ---------- */
 const UNDO_FIELDS = ['lucky', 'luckyAt', 'extra', 'prio', 'notes', 'meet', 'year'];
+let undoNote = '';
 function undoable(msg, fn) {
   const before = JSON.parse(JSON.stringify(Object.fromEntries(UNDO_FIELDS.map(f => [f, D(state.me)[f]]))));
-  fn();
+  undoNote = ''; fn(); msg += undoNote; undoNote = '';
   toastAction(msg, 'Deshacer', () => {
     const ch = {};
     UNDO_FIELDS.forEach(f => {
@@ -1020,14 +1026,19 @@ async function openTelegram(text, user, url) {
 }
 /* Marcar / desmarcar con suerte. stamp = guardar la fecha (para «Novedades»). Al conseguirlo, sale de la quedada. */
 function setLucky(map, stamp = true) {
-  const ch = { lucky: {}, luckyAt: {}, meet: {} };
-  const now = Date.now();
+  const ch = { lucky: {}, luckyAt: {}, meet: {}, extra: {}, year: {} };
+  const now = Date.now(), me = state.me, ot = state.other;
+  let gone = 0;
   for (const [k, v] of Object.entries(map)) {
     ch.lucky[k] = v ? true : null;
     ch.luckyAt[k] = v && stamp ? now : null;
-    if (v && M(state.me, k)) ch.meet[k] = null;
+    if (v && M(me, k)) ch.meet[k] = null;
+    // Ya lo tenéis los dos con suerte: tus copias ya no le sirven a nadie
+    if (v && ot && L(ot, k) && X(me, k)) { ch.extra[k] = null; if (D(me).year[k]) ch.year[k] = null; gone++; }
   }
+  for (const f of ['meet', 'extra', 'year']) if (!Object.keys(ch[f]).length) delete ch[f];
   write(ch);
+  if (gone) undoNote = ` · 🗑️ ${gone === 1 ? 'borradas sus copias' : `borradas copias de ${gone}`}`;
   if (Object.values(map).some(Boolean)) setTimeout(checkAchievements, 400);
 }
 const toggleLucky = key => setLucky({ [key]: !L(state.me, key) });
@@ -1146,6 +1157,7 @@ function filtered() {
     if (!inRegion(s)) return false;
     if (q) { if (qNum) { if (qExact ? s.key !== qNum : !s.key.startsWith(qNum)) return false; } else if (!s.n.includes(q)) return false; }
     if (type !== null && !s.types.includes(type)) return false;
+    if (state.xf === 'sobran') return X(me, s.key) > 0 && L(ot, s.key);
     if (state.view === 'me' && !miss(me, s)) return false;
     if (state.view === 'other' && !miss(ot, s)) return false;
     if (state.view === 'both' && !(miss(me, s) && miss(ot, s))) return false;
@@ -1218,6 +1230,25 @@ function render() {
   if (currentDlg === 'live') renderLive();
 }
 
+/* 🗑️ Copias que sobran: tus copias de Pokémon que el otro ya tiene con suerte */
+const sobran = () => SPECIES.filter(s => X(state.me, s.key) > 0 && L(state.other, s.key));
+function renderSobran() {
+  const bar = $('#sobranBar'), on = state.xf === 'extra' || state.xf === 'sobran', n = on ? sobran().length : 0;
+  bar.classList.toggle('hidden', !n);
+  if (!n) { if (state.xf === 'sobran') { state.xf = 'extra'; setTimeout(render); } return; }
+  bar.innerHTML = `<span>🗑️ <b>${n}</b> ${n === 1 ? 'copia sobra' : 'copias sobran'}: ${esc(state.other)} ya ${n === 1 ? 'lo tiene' : 'los tiene'} con suerte</span>
+    <button data-sob="ver">${state.xf === 'sobran' ? 'Ver todas' : 'Ver'}</button><button data-sob="del" class="del">Borrar</button>`;
+}
+$('#sobranBar').onclick = e => {
+  const b = e.target.closest('[data-sob]'); if (!b) return;
+  if (b.dataset.sob === 'ver') { state.xf = state.xf === 'sobran' ? 'extra' : 'sobran'; render(); scrollTo({ top: 0 }); return; }
+  const list = sobran(); if (!list.length) return;
+  const ch = { extra: {}, year: {} };
+  list.forEach(s => { ch.extra[s.key] = null; if (D(state.me).year[s.key]) ch.year[s.key] = null; });
+  if (!Object.keys(ch.year).length) delete ch.year;
+  if (state.xf === 'sobran') state.xf = 'extra';
+  undoable(`🗑️ Borradas tus copias de ${list.length === 1 ? list[0].name : list.length + ' Pokémon'}`, () => write(ch));
+};
 function renderDex() {
   const list = state.list = filtered();
   $('#grid').innerHTML = list.map(cardHTML).join('');
@@ -1225,7 +1256,8 @@ function renderDex() {
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   document.querySelectorAll('#extraChips .chip').forEach(b => b.classList.toggle('on', b.dataset.x === state.xf));
   $('#sumCount').textContent = list.length;
-  $('#sumLabel').textContent = { me: 'me faltan con suerte', other: `le faltan a ${state.other}`, both: 'nos faltan a los dos', all: 'Pokémon' }[state.view];
+  $('#sumLabel').textContent = state.xf === 'sobran' ? 'copias que sobran' : { me: 'me faltan con suerte', other: `le faltan a ${state.other}`, both: 'nos faltan a los dos', all: 'Pokémon' }[state.view];
+  renderSobran();
   $('#compactTxt').textContent = state.compact ? '▣' : '▦';
   $('#btnSelect').textContent = state.selecting ? '✖️' : '☑️';
   renderJump(list);
@@ -1395,13 +1427,58 @@ async function shareImage(items, title, cp = () => '') {
     g.textAlign = 'left';
   });
   if (items.length > MAX) { g.fillStyle = '#94a3b8'; g.font = '26px system-ui'; g.fillText(`… y ${items.length - MAX} más`, 30, H - 24); }
+  return shareCanvas(c, title);
+}
+async function shareCanvas(c, title, name = 'pokedex-suerte.png') {
   let blob;
   try { blob = await new Promise(r => c.toBlob(r, 'image/png')); } catch { blob = null; }
   if (!blob) return toast('⚠️ No se pudo crear la imagen');
-  const file = new File([blob], 'pokedex-suerte.png', { type: 'image/png' });
+  const file = new File([blob], name, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'pokedex-suerte.png'; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   toast('Imagen descargada');
+}
+/* 🔄 Imagen de intercambio: lo que tienes para él | lo que él tiene para ti (antiguas 🕰️ primero) */
+function tradeLists() {
+  const me = state.me, ot = state.other;
+  const ord = (who, other) => (a, b) => (OLD(who, b.key) ? 1 : 0) - (OLD(who, a.key) ? 1 : 0) || (P(other, b.key) ? 1 : 0) - (P(other, a.key) ? 1 : 0) || a.id - b.id;
+  return { give: SPECIES.filter(s => X(me, s.key) > 0 && !L(ot, s.key)).sort(ord(me, ot)), get: SPECIES.filter(s => X(ot, s.key) > 0 && !L(me, s.key)).sort(ord(ot, me)) };
+}
+async function shareTradeImage() {
+  const me = state.me, ot = state.other, { give, get } = tradeLists();
+  if (!give.length && !get.length) return toast('No hay copias para cambiar entre vosotros');
+  toast('Preparando imagen…', 4000);
+  const MAX = 40, gl = give.slice(0, MAX), tl = get.slice(0, MAX), rows = Math.max(gl.length, tl.length, 1);
+  const W = 1080, colW = 510, rh = 100, top = 230, H = top + rows * rh + (give.length > MAX || get.length > MAX ? 70 : 30);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, '#0f172a'); grd.addColorStop(1, '#1e1b4b');
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#facc15'; g.font = 'bold 44px system-ui, sans-serif'; g.fillText('🔄 Para cambiar con suerte', 30, 70);
+  g.fillStyle = '#cbd5e1'; g.font = '26px system-ui, sans-serif'; g.fillText(`${me} ⇄ ${ot} · ${new Date().toLocaleDateString('es-ES')} · 🕰️ = copia antigua`, 30, 112);
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  const head = (x, txt, col, n) => { g.fillStyle = col; rr(x, 140, colW, 64, 16); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 26px system-ui, sans-serif'; g.fillText(`${txt} (${n})`, x + 18, 182); };
+  head(20, `🎁 ${me} da a ${ot}`, me === 'Dapica03' ? '#2563eb' : '#e11d48', give.length);
+  head(W - 20 - colW, `🎁 ${ot} da a ${me}`, ot === 'Dapica03' ? '#2563eb' : '#e11d48', get.length);
+  const [ig, it] = await Promise.all([Promise.all(gl.map(s => loadImg(ART(s.id)))), Promise.all(tl.map(s => loadImg(ART(s.id))))]);
+  const col = (x, list, imgs, who) => {
+    if (!list.length) { g.fillStyle = '#94a3b8'; g.font = '24px system-ui, sans-serif'; g.fillText('Nada por ahora', x + 18, top + 50); return; }
+    list.forEach((s, i) => {
+      const y = top + i * rh;
+      g.fillStyle = 'rgba(255,255,255,.06)'; rr(x, y, colW, rh - 10, 16); g.fill();
+      if (imgs[i]) g.drawImage(imgs[i], x + 8, y + 3, 84, 84);
+      g.fillStyle = '#94a3b8'; g.font = 'bold 18px ui-monospace, monospace'; g.fillText(pad(s.id), x + 104, y + 34);
+      g.fillStyle = '#f1f5f9'; g.font = 'bold 26px system-ui, sans-serif';
+      let nm = s.name; while (g.measureText(nm).width > colW - 230 && nm.length > 3) nm = nm.slice(0, -2) + '…';
+      g.fillText(nm, x + 104, y + 68);
+      const tag = `x${X(who, s.key)}${OLD(who, s.key) ? ' 🕰️' : ''}`;
+      g.font = 'bold 24px system-ui, sans-serif'; const tw = g.measureText(tag).width + 22;
+      g.fillStyle = OLD(who, s.key) ? '#b45309' : '#7c3aed'; rr(x + colW - 14 - tw, y + 27, tw, 38, 12); g.fill();
+      g.fillStyle = '#fff'; g.fillText(tag, x + colW - 14 - tw + 11, y + 55);
+    });
+  };
+  col(20, gl, ig, me); col(W - 20 - colW, tl, it, ot);
+  if (give.length > MAX || get.length > MAX) { g.fillStyle = '#94a3b8'; g.font = '24px system-ui'; g.fillText(`Se muestran ${MAX} por columna como máximo`, 30, H - 26); }
+  return shareCanvas(c, '🔄 Para cambiar con suerte', 'intercambio-suerte.png');
 }
 
 /* ================= DIÁLOGOS ================= */
@@ -1744,7 +1821,8 @@ function renderMeet() {
           <span class="mid">⇄<br>${costTag([s.id])}</span><div class="side" style="justify-content:flex-end;color:var(--tx3);font-weight:600">el mismo</div>
           </div>`).join('')}
       ${mirror.length > 12 ? `<button class="more" id="moreMirror">${meetShowAll ? 'Ver menos' : `Ver más (${mirror.length})`}</button>` : ''}
-      ${cross.length || mirror.length ? '<button class="btn" id="sharePairs">📤 Compartir parejas (Telegram, WhatsApp…)</button>' : ''}
+      <button class="btn tg" id="tradeImg">📷 Imagen de intercambio (Telegram…)</button>
+      ${cross.length || mirror.length ? '<button class="btn" id="sharePairs">📤 Compartir parejas como texto</button>' : ''}
     </div>
     ${upcomingSection()}`;
   $('#seenBtn') && ($('#seenBtn').onclick = () => {
@@ -1760,6 +1838,7 @@ function renderMeet() {
   });
   $('#moreNews') && ($('#moreNews').onclick = () => { newsAll = !newsAll; renderMeet(); });
   $('#evAllBtn') && ($('#evAllBtn').onclick = openEvents);
+  $('#tradeImg').onclick = shareTradeImage;
   $('#sharePairs') && ($('#sharePairs').onclick = async () => {
     const cr = cross.slice(0, 20).map(p => `• ${me} da ${p.give.name} (x${X(me, p.give.key)})${OLD(me, p.give.key) ? ' 🕰️' : ''} ⇄ ${ot} da ${p.get.name} (x${X(ot, p.get.key)})${OLD(ot, p.get.key) ? ' 🕰️' : ''}`);
     const mi = mirrorShown.map(({ s }) => `• ${s.name}${X(me, s.key) ? ` (${me} x${X(me, s.key)})` : ''}${X(ot, s.key) ? ` (${ot} x${X(ot, s.key)})` : ''}`);

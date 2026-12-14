@@ -592,7 +592,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.6.1';
+const APP_VERSION = '4.6.2';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -1351,15 +1351,13 @@ function openShare(items, title, copiesOf) {
   if (!items.length) return toast('No hay nada que compartir');
   openDlg('share', `<div class="sheet"><div class="sh-head"><h3>Compartir</h3><button class="ibtn" data-close>${icon('x')}</button></div>
     <div class="sh-body"><p class="muted">${esc(title)} · ${items.length} Pokémon</p>
-    <button class="btn pri" id="shImg">📷 Como imagen</button>
-    <div class="share3"><button class="btn wa" id="shWa">WhatsApp</button><button class="btn tg" id="shTg">Telegram</button></div>
-    <button class="btn" id="shTxt">💬 Otra app (texto)</button></div></div>`);
+    <button class="btn tg" id="shImg" style="padding:14px;font-size:15px">📷 Enviar imagen (Telegram, WhatsApp…)</button>
+    <p class="tip">Se abre el menú de compartir del móvil: elige Telegram y el chat.</p>
+    <button class="btn" id="shTxt">💬 Enviar como texto</button></div></div>`);
   const cp = s => copiesOf && X(copiesOf, s.key) ? ` x${X(copiesOf, s.key)}${OLD(copiesOf, s.key) ? ' 🕰️' : ''}` : '';
   const txt = () => `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name : s.name}${cp(s)}`).join('\n')}${D(state.me).pub?.on ? `\n\nMi Pokédex con suerte: ${publicLink(state.me)}` : ''}`;
-  $('#shWa').onclick = () => openWhatsApp(txt());
-  $('#shTg').onclick = () => openTelegram(txt(), '', D(state.me).pub?.on ? publicLink(state.me) : APP_URL);
   $('#shTxt').onclick = () => shareText(items, title, cp);
-  $('#shImg').onclick = () => shareImage(items, title);
+  $('#shImg').onclick = () => shareImage(items, title, cp);
 }
 async function shareText(items, title, cp = () => '') {
   const text = `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name + ' (' + s.label + ')' : s.name}${cp(s)}`).join('\n')}`;
@@ -1368,7 +1366,7 @@ async function shareText(items, title, cp = () => '') {
   window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
 }
 function loadImg(src) { return new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
-async function shareImage(items, title) {
+async function shareImage(items, title, cp = () => '') {
   toast('Preparando imagen…', 4000);
   const MAX = 80, list = items.slice(0, MAX), cols = 5, cw = 216, ch = 236, W = cols * cw + 40;
   const rows = Math.ceil(list.length / cols), H = 170 + rows * ch + (items.length > MAX ? 60 : 30);
@@ -1387,7 +1385,10 @@ async function shareImage(items, title) {
     g.fillText(pad(s.sp ? s.sp.id : s.id), x + cw / 2, y + ch - 52);
     g.fillStyle = '#f1f5f9'; g.font = 'bold 22px system-ui, sans-serif';
     let nm = s.sp ? s.sp.name : s.name; while (g.measureText(nm).width > cw - 24 && nm.length > 3) nm = nm.slice(0, -2) + '…';
-    g.fillText(nm, x + cw / 2, y + ch - 24); g.textAlign = 'left';
+    g.fillText(nm, x + cw / 2, y + ch - 24);
+    const cn = cp(s).trim();
+    if (cn) { g.font = 'bold 22px system-ui, sans-serif'; const tw = g.measureText(cn).width + 18; g.fillStyle = '#7c3aed'; g.beginPath(); g.roundRect ? g.roundRect(x + cw - 14 - tw, y + 14, tw, 34, 12) : g.rect(x + cw - 14 - tw, y + 14, tw, 34); g.fill(); g.fillStyle = '#fff'; g.fillText(cn, x + cw - 14 - tw / 2, y + 39); }
+    g.textAlign = 'left';
   });
   if (items.length > MAX) { g.fillStyle = '#94a3b8'; g.font = '26px system-ui'; g.fillText(`… y ${items.length - MAX} más`, 30, H - 24); }
   let blob;

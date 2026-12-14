@@ -1,5 +1,5 @@
 /* Service worker: permite usar la Pokédex sin conexión. Las versiones nuevas esperan a que el usuario pulse «Actualizar». */
-const VERSION = 'v4.6.2';
+const VERSION = 'v4.6.3';
 const SHELL = 'pdx-shell-' + VERSION;
 const LIBS = 'pdx-libs-v1';
 const IMGS = 'pdx-img-v1';
@@ -60,10 +60,11 @@ self.addEventListener('fetch', e => {
   if (url.hostname === 'raw.githubusercontent.com' && url.pathname.startsWith('/PokeAPI/')) {
     e.respondWith(caches.open(IMGS).then(async c => {
       const hit = await c.match(req);
-      if (hit) return hit;
+      // Una copia «opaca» (sin CORS) no vale para dibujar en el lienzo de la imagen compartida
+      if (hit && !(req.mode === 'cors' && hit.type === 'opaque')) return hit;
       try {
         const r = await fetch(req);
-        if (r.ok || r.type === 'opaque') { c.put(req, r.clone()); trim(IMGS, MAX_IMGS); }
+        if (r.ok || (r.type === 'opaque' && !hit)) { c.put(req, r.clone()); trim(IMGS, MAX_IMGS); }
         return r;
       } catch { return new Response('', { status: 504 }); }
     }));

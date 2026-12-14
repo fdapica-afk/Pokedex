@@ -592,7 +592,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.6.2';
+const APP_VERSION = '4.6.3';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -1365,7 +1365,11 @@ async function shareText(items, title, cp = () => '') {
   try { await navigator.clipboard.writeText(text); toast('Lista copiada'); } catch {}
   window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
 }
-function loadImg(src) { return new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+/* Para la imagen compartida: con CORS (si no, el lienzo no deja exportar). Si la copia guardada no sirve, se pide otra vez con otra URL. */
+function loadImg(src) {
+  const one = u => new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
+  return one(src).then(i => i || one(src + (src.includes('?') ? '&' : '?') + 'cors=1'));
+}
 async function shareImage(items, title, cp = () => '') {
   toast('Preparando imagen…', 4000);
   const MAX = 80, list = items.slice(0, MAX), cols = 5, cw = 216, ch = 236, W = cols * cw + 40;

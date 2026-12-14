@@ -385,14 +385,18 @@ body.light .old-tip{color:#b45309}
 .evcats{display:flex;flex-wrap:wrap;gap:5px}
 .evcats button{padding:5px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--tx2)}
 .evcats button.on{background:#c2410c;border-color:#f97316;color:#fff}
-.evnames{display:flex;flex-wrap:wrap;gap:4px}
-.evnames a{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;background:rgba(249,115,22,.14);color:#fdba74;text-decoration:none}
-body.light .evnames a{color:#c2410c}
+.evbtn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px 12px;border-radius:12px;background:rgba(249,115,22,.14);border:1px solid rgba(249,115,22,.45);color:#fdba74;font-size:13px;font-weight:800;text-align:left}
+.evbtn b{font-size:20px;line-height:1}
+body.light .evbtn{color:#c2410c}
+.up.now{border-color:rgba(249,115,22,.45)}
+.qsec.nov{border-color:var(--accent)}
+.qsec.nov h3 span{margin-left:auto}
+.qsec .seen{font-size:12px;font-weight:800;padding:6px 10px;border-radius:10px;background:var(--accent);color:#fff;white-space:nowrap}
 .up{display:flex;flex-direction:column;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px}
 .up .h{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:800}
 .up .h span{font-size:11px;font-weight:600;color:var(--tx3);white-space:nowrap}
 .up .ps{display:flex;flex-wrap:wrap;gap:6px}
-.up .pk{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:700;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:2px 8px 2px 2px}
+.up .pk{cursor:pointer;display:flex;align-items:center;gap:4px;font-size:11px;font-weight:700;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:2px 8px 2px 2px}
 .up .pk img{width:26px;height:26px;object-fit:contain}
 .up .pk b{font-size:10px;padding:1px 5px;border-radius:6px}
 .up .pk b.D{background:#2563eb;color:#fff}.up .pk b.R{background:#e11d48;color:#fff}
@@ -588,7 +592,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.4.1';
+const APP_VERSION = '4.5.0';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -778,6 +782,38 @@ function trTask(t) {
     .replace(/ with Weather Boost/g, ' potenciados por el clima').replace(/ Eggs?\b/g, ' huevos').replace(/ gifts? to friends/g, ' regalos a amigos').replace(/ gifts?/g, ' regalos')
     .replace(/ Berries/g, ' bayas').replace(/ Berry/g, ' baya').replace(/ Pokémon/g, ' Pokémon');
 }
+/* Nombres de eventos de Leek Duck (en inglés) → español */
+function trEv(n) {
+  if (!n) return n;
+  const fixMon = m => m.replace(/\bAlolan (\S+)/g, '$1 de Alola').replace(/\bGalarian (\S+)/g, '$1 de Galar').replace(/\bHisuian (\S+)/g, '$1 de Hisui').replace(/\bPaldean (\S+)/g, '$1 de Paldea')
+    .replace(/\bMega (\S+)/g, 'Mega-$1').replace(/\bShadow (\S+)/g, '$1 oscuro').replace(/\bDynamax (\S+)/g, '$1 Dinamax').replace(/\bGigantamax (\S+)/g, '$1 Gigamax')
+    .replace(/\(Therian Formes?\)/g, '(forma Tótem)').replace(/\(Incarnate Formes?\)/g, '(forma Avatar)').replace(/,? and /g, ' y ');
+  const MES = { January: 'enero', February: 'febrero', March: 'marzo', April: 'abril', May: 'mayo', June: 'junio', July: 'julio', August: 'agosto', September: 'septiembre', October: 'octubre', November: 'noviembre', December: 'diciembre' };
+  let m;
+  if ((m = n.match(/^(.+) in 5-star Raid Battles$/))) return `${fixMon(m[1])} en incursiones de 5★`;
+  if ((m = n.match(/^(.+) 5-star Raid Battles$/))) return `Incursiones de 5★: ${m[1]}`;
+  if ((m = n.match(/^(.+) in Mega Raids$/))) return `${fixMon(m[1])} en megaincursiones`;
+  if ((m = n.match(/^(.+) in Shadow Raids$/))) return `${fixMon(m[1])} en incursiones oscuras`;
+  if ((m = n.match(/^(.+) in (\d)-star Raids?( Battles)?$/))) return `${fixMon(m[1])} en incursiones de ${m[2]}★`;
+  if ((m = n.match(/^(.+) Raid Hour$/))) return `Hora de incursiones de ${fixMon(m[1])}`;
+  if ((m = n.match(/^(.+) Spotlight Hour$/))) return `Hora destacada de ${fixMon(m[1])}`;
+  if ((m = n.match(/^(.+) during Max Monday$/))) return `${fixMon(m[1])} en el Lunes Max`;
+  if ((m = n.match(/^(.+) Hatch Day$/))) return `Día de eclosión de ${fixMon(m[1])}`;
+  if (/^Super Mega Raid Day$/.test(n)) return 'Día de supermegaincursiones';
+  if ((m = n.match(/^(.+) Special Raid Day$/))) return `Día especial de incursiones: ${fixMon(m[1])}`;
+  if ((m = n.match(/^(.+) Raid Day$/))) return `Día de incursiones: ${fixMon(m[1])}`;
+  if (n === 'Raid Day') return 'Día de incursiones';
+  if (n === 'Max Battle Day') return 'Día de combates Max';
+  if ((m = n.match(/^(\w+) Community Day( Classic)?( \d{4})?$/)) && MES[m[1]]) return `Día de la Comunidad${m[2] ? ' Clásico' : ''} de ${MES[m[1]]}${m[3] || ''}`;
+  if ((m = n.match(/^Minior Showers: (.+)$/))) return 'Lluvia de Minior: ' + m[1].replace('Southern Delta Aquariids', 'Delta Acuáridas del Sur').replace('Eta Aquariids', 'Eta Acuáridas').replace('Geminids', 'Gemínidas').replace('Perseids', 'Perseidas').replace('Leonids', 'Leónidas').replace('Quadrantids', 'Cuadrántidas');
+  if ((m = n.match(/^Winter Holiday( \d{4})?$/))) return `Fiestas de invierno${m[1] || ''}`;
+  if ((m = n.match(/^New Year's( \d{4})?$/))) return `Año Nuevo${m[1] || ''}`;
+  if ((m = n.match(/^(.+) Timed Research$/))) return `Investigación temporal: ${m[1].replace(/ and /g, ' y ')}`;
+  if ((m = n.match(/^Ultra Night at (.+)$/))) return `Noche Ultra en ${m[1]}`;
+  if ((m = n.match(/^Choose Your Path: (.+)$/))) return `Elige tu camino: ${m[1]}`;
+  if ((m = n.match(/^(.+) Event( \d{4})?$/))) return `Evento ${m[1]}${m[2] || ''}`;
+  return fixMon(n);
+}
 async function fetchLive() {
   let data = null;
   try {
@@ -824,7 +860,7 @@ function buildLive(data, manual) {
       (x.raidbattles?.bosses || []).forEach(b => mons.push([dexOf(b.image), 'raid', 'Incursión']));
       (x.spotlight?.list || (x.spotlight ? [x.spotlight] : [])).forEach(b => mons.push([dexOf(b.image), 'special', 'Hora destacada']));
       (x.communityday?.spawns || []).forEach(b => mons.push([dexOf(b.image), 'special', 'Día de la Comunidad']));
-      const ev = { name: e.name, link: e.link, start: st, end: en, type: e.eventType, mons: [...new Map(mons.filter(m => BY_ID.has(m[0])).map(m => [m[0], m])).values()], spawns: !!x.generic?.hasSpawns };
+      const ev = { name: trEv(e.name), link: e.link, start: st, end: en, type: e.eventType, mons: [...new Map(mons.filter(m => BY_ID.has(m[0])).map(m => [m[0], m])).values()], spawns: !!x.generic?.hasSpawns };
       if (st <= week) {           // empieza antes de una semana: cuenta como «esta semana»
         if (['go-battle-league', 'season', 'go-pass'].includes(e.eventType)) return;
         active.push(ev);
@@ -833,7 +869,7 @@ function buildLive(data, manual) {
         const rl = /Shadow/i.test(e.name) ? 'Incursión oscura' : /Mega/i.test(e.name) ? 'Megaincursión' : 'Incursión';
         ev.mons.forEach(([id, c, lbl]) => {
           const prev = c === 'raid' && simple && (EV.get(id) || []).find(x => x.c === 'raid' && !x.t.includes('('));
-          if (prev) prev.t += ` (${when})`; else add(id, `${c === 'raid' ? rl : lbl}${simple ? '' : ' · ' + e.name} (${when})`, c);
+          if (prev) prev.t += ` (${when})`; else add(id, `${c === 'raid' ? rl : lbl}${simple ? '' : ' · ' + ev.name} (${when})`, c);
         });
       } else if (st <= now + 21 * 864e5 && (ev.mons.length || ev.spawns)) UPCOMING.push(ev);
     });
@@ -1591,7 +1627,7 @@ function openPlan() {
   $('#plTg') && ($('#plTg').onclick = () => openTelegram(text, '', APP_URL));
 }
 const costTag = ids => { const c = tradeCost(ids); return `<span class="cost ${c.special ? 'sp' : ''}" title="Polvoestelar si ya lo tenéis registrado">💰${c.n >= 1000 ? Math.round(c.n / 1000) + 'k' : c.n}${c.special ? ' ★' : ''}</span>`; };
-let meetShowAll = false;
+let meetShowAll = false, newsAll = false;
 /* 🔥 Esta semana: quién debe capturar qué para el otro */
 const evShowAll = {};
 function eventSection() {
@@ -1607,16 +1643,32 @@ function eventSection() {
       ${mode !== 'give' ? `<button class="x" data-addmeet="${s.key}" title="A la quedada">${M(me, s.key) ? '✓' : '🤝'}</button>` : ''}</div>`;
   const grp = (title, list, mode, empty) => { const cut = list.length > 8 && !evShowAll[mode]; return `<div class="evg"><h4>${title}<span>${list.length}</span></h4>${list.length ? (cut ? list.slice(0, 8) : list).map(s => item(s, mode)).join('') : `<p class="tip">${empty}</p>`}${list.length > 8 ? `<button class="more" data-evmore="${mode}">${cut ? `Ver todos (${list.length})` : 'Ver menos'}</button>` : ''}</div>`; };
   const cats = Object.entries(EV_CATS).filter(([c]) => SPECIES.some(s => evCat(s, c)));
-  const names = EVENT.active.filter(e => e.type !== 'raid-battles' || e.mons.length).slice(0, 8);
+  const names = activeEvents();
   return `<div class="qsec"><h3>🔥 Esta semana en GO <span>${SPECIES.filter(s => EV.has(s.id)).length} Pokémon</span></h3>
-    ${names.length ? `<div class="evnames">${names.map(e => `<a ${e.link ? `href="${esc(e.link)}" target="_blank" rel="noopener"` : ''}>${esc(e.name)} · ${e.start <= Date.now() ? 'hasta ' + fdate(e.end) : fdate(e.start)}</a>`).join('')}</div>` : ''}
+    ${names.length ? `<button class="evbtn" id="evAllBtn"><span>📅 Ver los ${names.length} eventos de esta semana</span><b>›</b></button>` : ''}
     <div class="evcats"><button data-evcat="" class="${state.evCat ? '' : 'on'}">Todo</button>${cats.map(([c, l]) => `<button data-evcat="${c}" class="${state.evCat === c ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${grp(`🎯 Captura para ${ot}`, forOther, 'give', `Nada que capturar para ${ot}.`)}
     ${grp(`🎁 ${ot} captura para ti`, forMe, 'get', `Nada que ${ot} tenga que capturarte.`)}
     ${grp('🤝 Os faltan a los dos: capturad y cambiad', both, 'both', 'Nada.')}
-    <p class="evh">Se actualiza solo con los datos de Leek Duck${EVENT.updated ? ` (${fdate(EVENT.updated)} ${ftime(EVENT.updated)})` : ''}. Algunos eventos no traen la lista de salvajes: toca su nombre para verlos. «+1 copia» apunta que ya lo has capturado para cambiar.</p></div>
-    ${upcomingSection()}`;
+    <p class="evh">Se actualiza solo con los datos de Leek Duck${EVENT.updated ? ` (${fdate(EVENT.updated)} ${ftime(EVENT.updated)})` : ''}. Algunos eventos no traen la lista de salvajes: los verás en «📅 Ver los eventos». «+1 copia» apunta que ya lo has capturado para cambiar.</p></div>`;
 }
+const activeEvents = () => EVENT ? EVENT.active.filter(e => e.type !== 'raid-battles' || e.mons.length) : [];
+/* 📅 Todos los eventos de esta semana en una sola hoja */
+const evPk = s => { const me = state.me, ot = state.other; return `<span class="pk" data-evopen="${s.key}"><img src="${ART(s.id)}" alt="">${esc(s.name)}${!L(me, s.key) ? '<b class="' + me[0] + '">' + me[0] + '</b>' : ''}${!L(ot, s.key) ? '<b class="' + ot[0] + '">' + ot[0] + '</b>' : ''}</span>`; };
+function openEvents() {
+  const me = state.me, ot = state.other, now = Date.now();
+  const list = activeEvents();
+  openDlg('eventos', `<div class="sheet"><div class="sh-head"><h3>📅 Eventos de esta semana</h3><button class="ibtn" data-close>${icon('x')}</button></div>
+    <div class="sh-body">${list.map(e => {
+      const mons = e.mons.map(m => BY_ID.get(m[0])).filter(Boolean);
+      const when = e.start <= now ? `hasta ${fdate(e.end)}${e.end - e.start <= 864e5 ? ' ' + ftime(e.end) : ''}` : `${fdate(e.start)} ${ftime(e.start)}`;
+      return `<div class="up${e.start <= now ? ' now' : ''}"><div class="h">${esc(e.name)}<span>${e.start <= now ? '🟢 ' : ''}${when}</span></div>
+        ${mons.length ? `<div class="ps">${mons.map(evPk).join('')}</div>` : '<p class="tip">Sin lista de Pokémon: mira el evento para ver los salvajes.</p>'}
+        ${e.link ? `<a class="more" href="${esc(e.link)}" target="_blank" rel="noopener">Ver el evento en Leek Duck ↗</a>` : ''}</div>`;
+    }).join('')}
+    <p class="evh">🟢 = ya ha empezado. La letra indica a quién le falta con suerte (${me[0]} = tú, ${ot[0]} = ${ot}). Toca un Pokémon para ver su ficha.</p></div></div>`);
+}
+$('#dlg').addEventListener('click', e => { const o = e.target.closest('[data-evopen]'); if (o) openDetail(o.dataset.evopen); });
 /* 🗓️ Próximos eventos (3 semanas): qué Pokémon que os faltan traen */
 function upcomingSection() {
   if (!UPCOMING.length) return '';
@@ -1669,6 +1721,10 @@ function renderMeet() {
   const nextDate = fi.nextAt ? new Date(fi.nextAt) : null, daysLeft = nextDate ? Math.max(0, Math.ceil((nextDate - Date.now()) / 864e5)) : null;
   const best = SPECIES.filter(s => !L(me, s.key) && !L(ot, s.key) && !evoFrom(me, s) && !evoFrom(ot, s)).sort((a, b) => (P(me, b.key) + P(ot, b.key) + (REGIONAL[b.id] ? 1 : 0) + (SPECIAL.has(b.id) ? 1 : 0)) - (P(me, a.key) + P(ot, a.key) + (REGIONAL[a.id] ? 1 : 0) + (SPECIAL.has(a.id) ? 1 : 0)))[0];
   $('#pgMeet').innerHTML = `
+    ${nw.length ? `<div class="qsec nov"><h3>🔔 Novedades <span>${ot} consiguió ${nw.length}</span><button class="seen" id="seenBtn">✓ Visto</button></h3>
+      <div class="news">${(newsAll ? nw.slice(0, 200) : nw.slice(0, 9)).map(k => `<span class="nw" data-open="${k}"><img src="${artOf(k)}" alt="">${esc(nameOf(k))}</span>`).join('')}</div>
+      ${nw.length > 9 ? `<button class="more" id="moreNews">${newsAll ? 'Ver menos' : `Ver todas (${nw.length})`}</button>` : ''}
+    </div>` : ''}
     ${eventSection()}
     <div class="qsec"><h3>🪄 Prepárame la quedada</h3>
       <div class="plan-row">
@@ -1693,10 +1749,6 @@ function renderMeet() {
       <p class="tip">${lv && lv !== 'best' && nextDate ? `📅 Seréis ${FRIEND_LEVELS[NEXT_LEVEL[lv]]} el ${nextDate.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })} (faltan ${daysLeft} días). ` : ''}💰 Coste por intercambio${lv ? '' : ' (suponiendo Mejores amigos)'}: normal ${fmt(COST[lv || 'best'][0])} · legendario ${fmt(COST[lv || 'best'][2])} · nuevo en la Pokédex ${fmt(COST[lv || 'best'][1])}–${fmt(COST[lv || 'best'][3])} de polvoestelar. Solo 1 intercambio especial al día.
         ${(D(me).gUsed || 0) >= 25 ? '<br>⚠️ Ya has usado tus 25 intercambios con suerte garantizada: las copias antiguas ya no la aseguran.' : `<br>🕰️ Te quedan ${25 - (D(me).gUsed || 0)} intercambios con suerte garantizada usando copias de 2018 o antes${D(ot).gUsed ? ` (a ${ot}: ${Math.max(0, 25 - D(ot).gUsed)})` : ''}.`}</p>
     </div>
-    <div class="qsec"><h3>🔔 Novedades <span>${nw.length ? `${ot} consiguió ${nw.length}` : 'nada nuevo'}</span></h3>
-      ${nw.length ? `<div class="news">${nw.slice(0, 40).map(k => `<span class="nw" data-open="${k}"><img src="${artOf(k)}" alt="">${esc(nameOf(k))}</span>`).join('')}</div>
-      <button class="btn" id="seenBtn">✓ Marcar como visto</button>` : `<p class="tip">Aquí verás los Pokémon con suerte que ${ot} vaya consiguiendo desde tu última visita.</p>`}
-    </div>
     <div class="qsec"><h3>🤝 Próxima quedada <span>${ml.length} pendientes</span></h3>
       ${ml.length ? `<div class="qlist">${mineFirst.map(qi).join('')}</div>
         <div class="row"><button class="btn" id="shareMeet">📤 Compartir lista</button></div>`
@@ -1712,9 +1764,12 @@ function renderMeet() {
           <span class="mid">⇄<br>${costTag([s.id])}</span><div class="side" style="justify-content:flex-end;color:var(--tx3);font-weight:600">el mismo</div>
           <button class="${M(me, s.key) ? 'done' : ''}" data-addmeet="${s.key}">${M(me, s.key) ? '✓' : '+ 🤝'}</button></div>`).join('')}
       ${mirror.length > 12 ? `<button class="more" id="moreMirror">${meetShowAll ? 'Ver menos' : `Ver más (${mirror.length})`}</button>` : ''}
-    </div>`;
-  $('#seenBtn') && ($('#seenBtn').onclick = () => { store.set('seen_' + me, Date.now()); render(); });
+    </div>
+    ${upcomingSection()}`;
+  $('#seenBtn') && ($('#seenBtn').onclick = () => { store.set('seen_' + me, Date.now()); newsAll = false; render(); });
+  $('#moreNews') && ($('#moreNews').onclick = () => { newsAll = !newsAll; renderMeet(); });
   $('#liveBtn').onclick = openLive;
+  $('#evAllBtn') && ($('#evAllBtn').onclick = openEvents);
   $('#planBtn').onclick = openPlan;
   $('#plDustMe').onchange = e => write({}, { dust: Math.max(0, +e.target.value || 0) });
   const saveFriend = () => {

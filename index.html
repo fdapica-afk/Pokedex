@@ -293,7 +293,7 @@ body.has-jump .summary,body.has-jump .controls{padding-right:38px}
 /* Barra de selección múltiple */
 .selbar{position:fixed;left:8px;right:8px;bottom:calc(70px + var(--safe-b));z-index:46;background:var(--bg2);border:1px solid var(--accent);border-radius:16px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:6px}
 .selbar .t{font-size:13px;font-weight:700;text-align:center}
-.selbar .a{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.selbar .a{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .selbar .a button{font-size:11px;font-weight:700;padding:8px 2px;border-radius:10px;background:var(--bg);border:1px solid var(--line);color:var(--tx2)}
 .selbar .a button .e{display:block;font-size:17px}
 
@@ -554,7 +554,7 @@ body.light .qi button.c1{color:#5b21b6}
     <div class="jbub hidden" id="jbub"></div>
   </div>
 
-  <!-- ===== PESTAÑA QUEDADA ===== -->
+  <!-- ===== PESTAÑA EVENTOS (antes Quedada) ===== -->
   <div id="pgMeet" class="page hidden" style="padding:10px;display:flex;flex-direction:column;gap:12px"></div>
 
   <!-- ===== PESTAÑA LOGROS ===== -->
@@ -566,14 +566,13 @@ body.light .qi button.c1{color:#5b21b6}
       <button data-sa="lucky"><span class="e">🍀</span>Marcar</button>
       <button data-sa="unlucky"><span class="e">✖️</span>Quitar 🍀</button>
       <button data-sa="prio"><span class="e">⭐</span>Prioridad</button>
-      <button data-sa="meet"><span class="e">🤝</span>Quedada</button>
       <button data-sa="cancel"><span class="e">↩️</span>Salir</button>
     </div>
   </div>
 
   <nav class="bnav" id="bnav">
     <button data-tab="dex" class="on"><span class="e">🍀</span>Pokédex</button>
-    <button data-tab="meet"><span class="e">🤝</span>Quedada<span class="dot hidden" id="meetDot"></span></button>
+    <button data-tab="meet"><span class="e">🔥</span>Eventos<span class="dot hidden" id="meetDot"></span></button>
     <button data-tab="ach"><span class="e">🏅</span>Logros</button>
   </nav>
 </div>
@@ -592,7 +591,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.5.0';
+const APP_VERSION = '4.6.0';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -1490,7 +1489,6 @@ function renderDetail(force) {
       ${whoRow(k)}
       <div class="trow">
         <button class="tbtn p ${P(me, k) ? 'on' : ''}" data-prio="${k}">⭐ ${P(me, k) ? 'Prioridad' : 'Dar prioridad'}</button>
-        ${L(me, k) ? '' : `<button class="tbtn q ${M(me, k) ? 'on' : ''}" data-meet="${k}">🤝 ${M(me, k) ? 'En la quedada' : 'A la quedada'}</button>`}
       </div>
       ${P(ot, k) ? `<p class="tip">⭐ ${ot} también lo tiene como prioridad.</p>` : ''}
       ${evoFrom(me, s) ? `<div class="evo-tip">🧬 Tienes <b>${esc(evoFrom(me, s).name)}</b> con suerte: si lo evolucionas, este sale con suerte sin intercambiar.</div>` : ''}
@@ -1531,7 +1529,7 @@ function news() {
   return Object.entries(D(state.other).luckyAt).filter(([k, t]) => t > seen && L(state.other, k) && BY_KEY.has(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 function updateMeetDot() {
-  const n = news().length + meetList().length;
+  const n = news().length;
   const dot = $('#meetDot'); dot.textContent = n > 99 ? '99+' : n; dot.classList.toggle('hidden', !n);
 }
 /* Lista para la próxima quedada: lo que cada uno quiere conseguir; desaparece solo cuando se consigue con suerte */
@@ -1640,7 +1638,7 @@ function eventSection() {
   const item = (s, mode) => `<div class="qi"><img loading="lazy" src="${ART(s.id)}" alt="" data-open="${s.key}">
       <div class="n" data-open="${s.key}">${esc(s.name)}<span class="how">${esc(evHow(s))}</span></div>
       ${mode === 'give' || mode === 'both' ? `<button class="c1" data-copy="${s.key}" title="Ya lo he capturado">+1 copia${X(me, s.key) ? ` (${X(me, s.key)})` : ''}</button>` : ''}
-      ${mode !== 'give' ? `<button class="x" data-addmeet="${s.key}" title="A la quedada">${M(me, s.key) ? '✓' : '🤝'}</button>` : ''}</div>`;
+    </div>`;
   const grp = (title, list, mode, empty) => { const cut = list.length > 8 && !evShowAll[mode]; return `<div class="evg"><h4>${title}<span>${list.length}</span></h4>${list.length ? (cut ? list.slice(0, 8) : list).map(s => item(s, mode)).join('') : `<p class="tip">${empty}</p>`}${list.length > 8 ? `<button class="more" data-evmore="${mode}">${cut ? `Ver todos (${list.length})` : 'Ver menos'}</button>` : ''}</div>`; };
   const cats = Object.entries(EV_CATS).filter(([c]) => SPECIES.some(s => evCat(s, c)));
   const names = activeEvents();
@@ -1710,78 +1708,42 @@ function renderLive() {
 }
 function renderMeet() {
   const me = state.me, ot = state.other;
-  const nw = news(), ml = meetList(), { mirror, cross, iGet, heGets } = suggestPairs();
-  const qi = ({ t, k }) => `<div class="qi"><img loading="lazy" src="${artOf(k)}" alt="">
-      <div class="n">${esc(nameOf(k))}<small>Para ${t === me ? 'ti' : t}${P(t, k) ? ' · ⭐' : ''}${X(OTHER[t], k) ? ` · ${OTHER[t] === me ? 'tú tienes' : OTHER[t] + ' tiene'} ${X(OTHER[t], k)} para cambiar` : ''}</small></div>
-      ${t === me ? `<button class="s" data-got="${k}">🍀 ¡Conseguido!</button><button class="x" data-unmeet="${k}" title="Quitar">✕</button>` : `<button class="s" data-open="${k}" style="background:transparent;border-color:var(--line);color:var(--tx3)">Ver</button>`}</div>`;
-  const mineFirst = [...ml.filter(x => x.t === me), ...ml.filter(x => x.t !== me)];
+  const nw = news(), { mirror, cross, iGet, heGets } = suggestPairs();
   const mirrorShown = meetShowAll ? mirror.slice(0, 120) : mirror.slice(0, 12);
   const side = (s, lbl) => `<div class="side"><img loading="lazy" src="${ART(s.id)}" alt=""><span>${esc(s.name)}<small>${lbl}</small></span></div>`;
-  const fi = friendInfo(), lv = fi.level || '';
-  const nextDate = fi.nextAt ? new Date(fi.nextAt) : null, daysLeft = nextDate ? Math.max(0, Math.ceil((nextDate - Date.now()) / 864e5)) : null;
-  const best = SPECIES.filter(s => !L(me, s.key) && !L(ot, s.key) && !evoFrom(me, s) && !evoFrom(ot, s)).sort((a, b) => (P(me, b.key) + P(ot, b.key) + (REGIONAL[b.id] ? 1 : 0) + (SPECIAL.has(b.id) ? 1 : 0)) - (P(me, a.key) + P(ot, a.key) + (REGIONAL[a.id] ? 1 : 0) + (SPECIAL.has(a.id) ? 1 : 0)))[0];
   $('#pgMeet').innerHTML = `
     ${nw.length ? `<div class="qsec nov"><h3>🔔 Novedades <span>${ot} consiguió ${nw.length}</span><button class="seen" id="seenBtn">✓ Visto</button></h3>
       <div class="news">${(newsAll ? nw.slice(0, 200) : nw.slice(0, 9)).map(k => `<span class="nw" data-open="${k}"><img src="${artOf(k)}" alt="">${esc(nameOf(k))}</span>`).join('')}</div>
       ${nw.length > 9 ? `<button class="more" id="moreNews">${newsAll ? 'Ver menos' : `Ver todas (${nw.length})`}</button>` : ''}
     </div>` : ''}
     ${eventSection()}
-    <div class="qsec"><h3>🪄 Prepárame la quedada</h3>
-      <div class="plan-row">
-        <label>Intercambios<select id="plN">${[5, 10, 15, 20, 30].map(v => `<option ${v === 10 ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Tu polvoestelar<input id="plDustMe" type="number" inputmode="numeric" min="0" placeholder="opcional" value="${D(me).dust || ''}"></label>
-      </div>
-      <p class="tip">${D(ot).dust ? `${ot} tiene ${fmt(D(ot).dust)} de polvo apuntado. ` : ''}Elige los intercambios que más os aportan (os faltan a los dos, copias antiguas 🕰️, prioridades ⭐ y lo que sale esta semana 🔥), sin pasarse del polvo y con 1 especial como máximo.</p>
-      <button class="btn pri" id="planBtn">🪄 Prepárame la quedada</button>
-    </div>
     <div class="qsec"><h3>🏆 Lo que más te conviene conseguir <span>top 10</span></h3>
       <div class="qlist">${topFor(me).map((r, i) => `<div class="qi" data-open="${r.s.key}"><span class="rank">${i + 1}</span><img loading="lazy" src="${ART(r.s.id)}" alt=""><div class="n">${esc(r.s.name)}<div class="why">${r.why.map(w => `<i>${esc(w)}</i>`).join('')}</div></div></div>`).join('') || '<p class="tip">¡No hay nada pendiente!</p>'}</div>
-    </div>
-    <button class="btn pri" id="liveBtn" style="padding:14px;font-size:15px">🔴 Modo quedada en directo</button>
-    ${fi.lucky ? `<div class="lf">🍀 ¡Sois amigos de la suerte! El próximo intercambio entre vosotros sale con suerte seguro.${best ? ` Aprovechadlo con <b>${esc(best.name)}</b>, que os falta a los dos.` : ''}</div>` : ''}
-    <div class="qsec"><h3>🤝 Vuestra amistad <span>${lv ? FRIEND_LEVELS[lv] : 'sin indicar'}</span></h3>
-      <div class="fr">
-        <label>Nivel de amistad<select id="frLv">${['', ...Object.keys(FRIEND_LEVELS)].map(v => `<option value="${v}" ${v === lv ? 'selected' : ''}>${v ? FRIEND_LEVELS[v] : '—'}</option>`).join('')}</select></label>
-        <label>Días para el siguiente nivel<input id="frDays" type="number" min="0" inputmode="numeric" placeholder="lo pone el juego" value="${daysLeft ?? ''}" ${lv === 'best' ? 'disabled' : ''}></label>
-        <label>Garantizados usados (tú)<input id="frG" type="number" min="0" max="25" inputmode="numeric" value="${D(me).gUsed || ''}" placeholder="0 de 25"></label>
-        <label>Amigos de la suerte<select id="frLucky"><option value="0" ${fi.lucky ? '' : 'selected'}>No</option><option value="1" ${fi.lucky ? 'selected' : ''}>🍀 Sí</option></select></label>
-      </div>
-      <p class="tip">${lv && lv !== 'best' && nextDate ? `📅 Seréis ${FRIEND_LEVELS[NEXT_LEVEL[lv]]} el ${nextDate.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })} (faltan ${daysLeft} días). ` : ''}💰 Coste por intercambio${lv ? '' : ' (suponiendo Mejores amigos)'}: normal ${fmt(COST[lv || 'best'][0])} · legendario ${fmt(COST[lv || 'best'][2])} · nuevo en la Pokédex ${fmt(COST[lv || 'best'][1])}–${fmt(COST[lv || 'best'][3])} de polvoestelar. Solo 1 intercambio especial al día.
-        ${(D(me).gUsed || 0) >= 25 ? '<br>⚠️ Ya has usado tus 25 intercambios con suerte garantizada: las copias antiguas ya no la aseguran.' : `<br>🕰️ Te quedan ${25 - (D(me).gUsed || 0)} intercambios con suerte garantizada usando copias de 2018 o antes${D(ot).gUsed ? ` (a ${ot}: ${Math.max(0, 25 - D(ot).gUsed)})` : ''}.`}</p>
-    </div>
-    <div class="qsec"><h3>🤝 Próxima quedada <span>${ml.length} pendientes</span></h3>
-      ${ml.length ? `<div class="qlist">${mineFirst.map(qi).join('')}</div>
-        <div class="row"><button class="btn" id="shareMeet">📤 Compartir lista</button></div>`
-      : `<p class="tip">Añade Pokémon desde su ficha (🤝 A la quedada), con la selección múltiple o desde las parejas de abajo. Cuando lo consigas con suerte, sale solo de la lista.</p>`}
     </div>
     <div class="qsec"><h3>🔄 Parejas sugeridas <span>${mirror.length} espejo · ${cross.length} cruzadas</span></h3>
       ${cross.length ? `<p class="sec-t" style="margin:0">Cruzadas (según vuestras copias para cambiar)</p>
         ${cross.slice(0, 20).map(p => `<div class="pair">${side(p.give, `Tú das (x${X(me, p.give.key)})${OLD(me, p.give.key) ? ' 🕰️' : ''}`)}<span class="mid">⇄<br>${costTag([p.give.id, p.get.id])}</span>${side(p.get, `${ot} da (x${X(ot, p.get.key)})${OLD(ot, p.get.key) ? ' 🕰️' : ''}`)}
-          <button class="${M(me, p.get.key) ? 'done' : ''}" data-addmeet="${p.get.key}">${M(me, p.get.key) ? '✓' : '+ 🤝'}</button></div>`).join('')}` :
+          </div>`).join('')}` :
         `<p class="tip">💡 Si apuntáis en cada ficha cuántas copias tenéis para cambiar (🔁), aquí os emparejo "tú le das X y él te da Y". Ahora mismo: tú tienes copias de ${heGets.length} que le faltan a ${ot}, y ${ot} tiene copias de ${iGet.length} que te faltan a ti.</p>`}
       <p class="sec-t" style="margin:6px 0 0">Espejo: os falta a los dos (cambiaos el mismo)</p>
       ${mirrorShown.map(({ s }) => `<div class="pair">${side(s, `${pad(s.id)}${X(me, s.key) ? ` · tú x${X(me, s.key)}` : ''}${X(ot, s.key) ? ` · ${ot[0]} x${X(ot, s.key)}` : ''}${OLD(me, s.key) || OLD(ot, s.key) ? ' · 🕰️🍀' : ''}${REGIONAL[s.id] ? ' · 🌍' : ''}${evoFrom(me, s) || evoFrom(ot, s) ? ' · 🧬' : ''}`)}
           <span class="mid">⇄<br>${costTag([s.id])}</span><div class="side" style="justify-content:flex-end;color:var(--tx3);font-weight:600">el mismo</div>
-          <button class="${M(me, s.key) ? 'done' : ''}" data-addmeet="${s.key}">${M(me, s.key) ? '✓' : '+ 🤝'}</button></div>`).join('')}
+          </div>`).join('')}
       ${mirror.length > 12 ? `<button class="more" id="moreMirror">${meetShowAll ? 'Ver menos' : `Ver más (${mirror.length})`}</button>` : ''}
+      ${cross.length || mirror.length ? '<button class="btn" id="sharePairs">📤 Compartir parejas (Telegram, WhatsApp…)</button>' : ''}
     </div>
     ${upcomingSection()}`;
   $('#seenBtn') && ($('#seenBtn').onclick = () => { store.set('seen_' + me, Date.now()); newsAll = false; render(); });
   $('#moreNews') && ($('#moreNews').onclick = () => { newsAll = !newsAll; renderMeet(); });
-  $('#liveBtn').onclick = openLive;
   $('#evAllBtn') && ($('#evAllBtn').onclick = openEvents);
-  $('#planBtn').onclick = openPlan;
-  $('#plDustMe').onchange = e => write({}, { dust: Math.max(0, +e.target.value || 0) });
-  const saveFriend = () => {
-    const level = $('#frLv').value, days = $('#frDays').value;
-    const f = { ...friendInfo(), level, lucky: $('#frLucky').value === '1', updated: Date.now() };
-    f.nextAt = level && level !== 'best' && days !== '' ? Date.now() + (+days) * 864e5 : null;
-    write({}, { friend: f });
-  };
-  ['frLv', 'frDays', 'frLucky'].forEach(id => $('#' + id).onchange = saveFriend);
-  $('#frG').onchange = e => write({}, { gUsed: Math.min(25, Math.max(0, +e.target.value || 0)) });
+  $('#sharePairs') && ($('#sharePairs').onclick = async () => {
+    const cr = cross.slice(0, 20).map(p => `• ${me} da ${p.give.name} (x${X(me, p.give.key)})${OLD(me, p.give.key) ? ' 🕰️' : ''} ⇄ ${ot} da ${p.get.name} (x${X(ot, p.get.key)})${OLD(ot, p.get.key) ? ' 🕰️' : ''}`);
+    const mi = mirrorShown.map(({ s }) => `• ${s.name}${X(me, s.key) ? ` (${me} x${X(me, s.key)})` : ''}${X(ot, s.key) ? ` (${ot} x${X(ot, s.key)})` : ''}`);
+    const text = `🔄 Parejas para intercambiar con suerte\n${cr.length ? `\nCruzadas:\n${cr.join('\n')}\n` : ''}${mi.length ? `\nOs falta a los dos (cambiaos el mismo):\n${mi.join('\n')}` : ''}`;
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(text); toast('Parejas copiadas: pégalas en Telegram', 3500); } catch { prompt('Copia las parejas:', text); }
+  });
   $('#moreMirror') && ($('#moreMirror').onclick = () => { meetShowAll = !meetShowAll; renderMeet(); });
-  $('#shareMeet') && ($('#shareMeet').onclick = () => openShare(mineFirst.map(x => BY_KEY.get(x.k)), '🤝 Lista para la próxima quedada'));
 }
 $('#pgMeet').addEventListener('click', e => {
   const g = e.target.closest('[data-got]'); if (g) { const k = g.dataset.got; undoable(`🍀 ¡${nameOf(k)} conseguido!`, () => setLucky({ [k]: true })); vib(); return; }

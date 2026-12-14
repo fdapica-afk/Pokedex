@@ -592,7 +592,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.6.3';
+const APP_VERSION = '4.6.4';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -1747,7 +1747,17 @@ function renderMeet() {
       ${cross.length || mirror.length ? '<button class="btn" id="sharePairs">📤 Compartir parejas (Telegram, WhatsApp…)</button>' : ''}
     </div>
     ${upcomingSection()}`;
-  $('#seenBtn') && ($('#seenBtn').onclick = () => { store.set('seen_' + me, Date.now()); newsAll = false; render(); });
+  $('#seenBtn') && ($('#seenBtn').onclick = () => {
+    // Lo que el otro ya tiene con suerte: tus copias de ese Pokémon ya no sirven y se borran (con Deshacer)
+    const del = nw.filter(k => X(me, k) > 0);
+    store.set('seen_' + me, Date.now()); newsAll = false;
+    if (del.length) {
+      const ch = { extra: {}, year: {} };
+      del.forEach(k => { ch.extra[k] = null; if (D(me).year[k]) ch.year[k] = null; });
+      if (!Object.keys(ch.year).length) delete ch.year;
+      undoable(`🗑️ Borradas tus copias de ${del.length === 1 ? nameOf(del[0]) : del.length + ' Pokémon'}`, () => write(ch));
+    } else render();
+  });
   $('#moreNews') && ($('#moreNews').onclick = () => { newsAll = !newsAll; renderMeet(); });
   $('#evAllBtn') && ($('#evAllBtn').onclick = openEvents);
   $('#sharePairs') && ($('#sharePairs').onclick = async () => {

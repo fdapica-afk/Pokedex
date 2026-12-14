@@ -293,7 +293,7 @@ body.has-jump .summary,body.has-jump .controls{padding-right:38px}
 /* Barra de selección múltiple */
 .selbar{position:fixed;left:8px;right:8px;bottom:calc(70px + var(--safe-b));z-index:46;background:var(--bg2);border:1px solid var(--accent);border-radius:16px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:6px}
 .selbar .t{font-size:13px;font-weight:700;text-align:center}
-.selbar .a{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.selbar .a{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .selbar .a button{font-size:11px;font-weight:700;padding:8px 2px;border-radius:10px;background:var(--bg);border:1px solid var(--line);color:var(--tx2)}
 .selbar .a button .e{display:block;font-size:17px}
 
@@ -566,6 +566,7 @@ body.light .qi button.c1{color:#5b21b6}
       <button data-sa="lucky"><span class="e">🍀</span>Marcar</button>
       <button data-sa="unlucky"><span class="e">✖️</span>Quitar 🍀</button>
       <button data-sa="prio"><span class="e">⭐</span>Prioridad</button>
+      <button data-sa="share"><span class="e">📤</span>Enviar</button>
       <button data-sa="cancel"><span class="e">↩️</span>Salir</button>
     </div>
   </div>
@@ -591,7 +592,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.6.0';
+const APP_VERSION = '4.6.1';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -1328,6 +1329,11 @@ $('#selbar').onclick = e => {
   const keys = [...state.sel], act = b.dataset.sa;
   if (act === 'cancel') return setSelecting(false);
   if (!keys.length) return toast('Toca los Pokémon que quieras seleccionar');
+  if (act === 'share') {
+    const items = keys.map(k => BY_KEY.get(k)).filter(Boolean), me = state.me;
+    const allCopies = items.every(s => X(me, s.key) > 0);
+    return openShare(items, allCopies ? `🔁 Tengo para cambiar (${me})` : `📋 Selección de ${me}`, me);
+  }
   const m = {};
   if (act === 'lucky') { keys.forEach(k => m[k] = true); undoable(`🍀 ${keys.length} marcados`, () => setLucky(m)); }
   if (act === 'unlucky') { keys.forEach(k => m[k] = false); undoable(`Quitada la suerte a ${keys.length}`, () => setLucky(m)); }
@@ -1337,23 +1343,26 @@ $('#selbar').onclick = e => {
 };
 
 /* ---------- Compartir (texto o imagen) ---------- */
-$('#btnShare').onclick = () => openShare(state.list, ({ me: `🍀 Me faltan con suerte (${state.me})`, other: `🍀 Le faltan con suerte a ${state.other}`, both: '🍀 Nos faltan con suerte a los dos', all: '🍀 Pokédex con suerte' })[state.view]);
+$('#btnShare').onclick = () => state.xf === 'extra' ? openShare(state.list, `🔁 Tengo para cambiar (${state.me})`, state.me)
+  : state.xf === 'oextra' ? openShare(state.list, `🔁 ${state.other} tiene para cambiar`, state.other)
+  : openShare(state.list, ({ me: `🍀 Me faltan con suerte (${state.me})`, other: `🍀 Le faltan con suerte a ${state.other}`, both: '🍀 Nos faltan con suerte a los dos', all: '🍀 Pokédex con suerte' })[state.view]);
 
-function openShare(items, title) {
+function openShare(items, title, copiesOf) {
   if (!items.length) return toast('No hay nada que compartir');
   openDlg('share', `<div class="sheet"><div class="sh-head"><h3>Compartir</h3><button class="ibtn" data-close>${icon('x')}</button></div>
     <div class="sh-body"><p class="muted">${esc(title)} · ${items.length} Pokémon</p>
     <button class="btn pri" id="shImg">📷 Como imagen</button>
     <div class="share3"><button class="btn wa" id="shWa">WhatsApp</button><button class="btn tg" id="shTg">Telegram</button></div>
     <button class="btn" id="shTxt">💬 Otra app (texto)</button></div></div>`);
-  const txt = () => `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name : s.name}`).join('\n')}${D(state.me).pub?.on ? `\n\nMi Pokédex con suerte: ${publicLink(state.me)}` : ''}`;
+  const cp = s => copiesOf && X(copiesOf, s.key) ? ` x${X(copiesOf, s.key)}${OLD(copiesOf, s.key) ? ' 🕰️' : ''}` : '';
+  const txt = () => `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name : s.name}${cp(s)}`).join('\n')}${D(state.me).pub?.on ? `\n\nMi Pokédex con suerte: ${publicLink(state.me)}` : ''}`;
   $('#shWa').onclick = () => openWhatsApp(txt());
   $('#shTg').onclick = () => openTelegram(txt(), '', D(state.me).pub?.on ? publicLink(state.me) : APP_URL);
-  $('#shTxt').onclick = () => shareText(items, title);
+  $('#shTxt').onclick = () => shareText(items, title, cp);
   $('#shImg').onclick = () => shareImage(items, title);
 }
-async function shareText(items, title) {
-  const text = `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name + ' (' + s.label + ')' : s.name}`).join('\n')}`;
+async function shareText(items, title, cp = () => '') {
+  const text = `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name + ' (' + s.label + ')' : s.name}${cp(s)}`).join('\n')}`;
   if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); toast('Lista copiada'); } catch {}
   window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');

@@ -533,7 +533,7 @@ body.light .qi button.c1{color:#5b21b6}
         <button class="chip x" data-x="extra" title="Tengo para cambiar"><span class="e">🔁</span>Tengo</button>
         <button class="chip x" data-x="oextra" title="Él tiene para cambiar"><span class="e">🔁</span><span id="oextraTxt">Él tiene</span></button>
         <button class="chip g" data-x="regional" title="Exclusivos regionales"><span class="e">🌍</span>Regional</button>
-        <button class="chip" data-x="note" title="Con nota"><span class="e">📝</span>Nota</button>
+        <button class="chip p" data-x="legend" title="Legendarios y singulares"><span class="e">👑</span>Legendarios</button>
         <button class="chip x" data-x="evo" title="Por evolución"><span class="e">🧬</span>Evolución</button>
         <button class="chip p" data-x="old" title="Copias antiguas"><span class="e">🕰️</span>Antiguas</button>
         <button class="chip g" data-x="ev" title="Salen esta semana"><span class="e">🔥</span>Evento</button>
@@ -597,7 +597,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.7.0';
+const APP_VERSION = '4.7.1';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -630,6 +630,15 @@ const UNRELEASED = [
   1009, 1010, 1014, 1015, 1016, 1017, 1018, 1020, 1021, 1022, 1023, 1024, 1025
 ];
 const HIDDEN = new Set([...UNTRADEABLE, ...UNRELEASED]);
+
+/* Legendarios y singulares (los no intercambiables ya están ocultos) */
+const LEGEND = new Set([
+  144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
+  480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 638, 639, 640, 641, 642, 643,
+  644, 645, 646, 647, 648, 649, 716, 717, 718, 719, 720, 721, 772, 773, 785, 786, 787, 788, 789, 790, 791,
+  792, 800, 801, 802, 807, 808, 809, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 905, 1001, 1002,
+  1003, 1004, 1007, 1008, 1014, 1015, 1016, 1017, 1024, 1025
+]);
 
 /* Exclusivos regionales de Pokémon GO (fuente: Serebii) */
 const REGIONAL = {
@@ -1166,7 +1175,7 @@ function filtered() {
       case 'extra': if (!X(me, s.key)) return false; break;
       case 'oextra': if (!X(ot, s.key)) return false; break;
       case 'regional': if (!REGIONAL[s.id]) return false; break;
-      case 'note': if (!NOTE(me, s.key) && !NOTE(ot, s.key)) return false; break;
+      case 'legend': if (!LEGEND.has(s.id)) return false; break;
       case 'evo': if (!evoFrom(state.view === 'other' ? ot : me, s)) return false; break;
       case 'old': if (!OLD(me, s.key) && !OLD(ot, s.key)) return false; break;
       case 'ev': if (!EV.has(s.id)) return false; break;

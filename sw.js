@@ -1,5 +1,5 @@
-/* Service worker: permite usar la Pokédex sin conexión. Las versiones nuevas esperan a que el usuario pulse «Actualizar». */
-const VERSION = 'v4.7.1';
+/* Service worker: permite usar la Pokédex sin conexión. Las versiones nuevas se activan solas y la app avisa de que se ha actualizado. */
+const VERSION = 'v4.8.0';
 const SHELL = 'pdx-shell-' + VERSION;
 const LIBS = 'pdx-libs-v1';
 const IMGS = 'pdx-img-v1';
@@ -7,10 +7,10 @@ const MAX_IMGS = 900;
 const SHELL_FILES = ['./', 'index.html', 'pokedex-data.json?v=2026-11-12', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
 });
 
-/* La app pide activar la versión nueva cuando el usuario pulsa «Actualizar» */
+/* Compatibilidad: la app también puede pedir activar la versión nueva */
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
 self.addEventListener('activate', e => {

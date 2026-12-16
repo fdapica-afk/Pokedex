@@ -412,7 +412,6 @@ body.light .evbtn{color:#c2410c}
 .upd{position:fixed;left:8px;right:8px;top:calc(8px + var(--safe-t));z-index:95;display:flex;align-items:center;gap:8px;background:var(--bg2);border:1.5px solid var(--accent);border-radius:16px;padding:10px 10px 10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.45);animation:up .25s ease-out}
 .upd .t{flex:1;min-width:0;font-size:14px;line-height:1.3}
 .upd .t small{display:block;color:var(--tx3);font-size:12px}
-.upd .b{padding:9px 14px;border-radius:11px;background:var(--accent);color:#fff;font-weight:800;font-size:14px;white-space:nowrap}
 .upd .l{width:32px;height:32px;border-radius:10px;color:var(--tx3);font-size:16px}
 .evh{font-size:12px;color:var(--tx3);margin:0}
 .evg{display:flex;flex-direction:column;gap:6px}
@@ -583,9 +582,9 @@ body.light .qi button.c1{color:#5b21b6}
   </nav>
 </div>
 
-<div id="upd" class="upd hidden">
-  <div class="t">🆕 <b>Hay una actualización nueva</b><small>Actualiza para tener las últimas mejoras</small></div>
-  <button class="b" id="updNow">Actualizar</button><button class="l" id="updLater" aria-label="Luego">✕</button>
+<div id="upd" class="upd hidden" role="status">
+  <div class="t">✅ <b>La app se ha actualizado</b><small id="updTxt"></small></div>
+  <button class="l" id="updClose" aria-label="Cerrar">✕</button>
 </div>
 <div id="pub" class="hidden"></div>
 <div id="dlg" class="overlay hidden"></div>
@@ -597,7 +596,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.7.1';
+const APP_VERSION = '4.8.0';
+const APP_NEWS = 'Ahora la app se actualiza sola, sin tener que pulsar nada.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -2037,40 +2037,51 @@ $('#btnSettings').onclick = () => {
 const setOnline = () => $('#offline').classList.toggle('hidden', navigator.onLine);
 addEventListener('online', setOnline); addEventListener('offline', setOnline); setOnline();
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => state.theme === 'auto' && applyBodyClasses());
-/* 🆕 Aviso de actualización: la versión nueva espera hasta que pulses «Actualizar» */
-let swReg = null, updShown = false;
-function showUpdate() {
-  if (updShown || !swReg || !swReg.waiting) return;
-  updShown = true;
-  $('#upd').classList.remove('hidden');
+/* 🆕 Actualización automática: la versión nueva se instala sola y se avisa al abrirla */
+let swReg = null, updPending = false;
+const busy = () => { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.type !== 'checkbox'; };
+function applyUpdate() {
+  if (busy() && document.visibilityState === 'visible') { updPending = true; return; }   // no recargar mientras escribe
+  updPending = false; location.reload();
 }
+document.addEventListener('focusout', () => updPending && setTimeout(() => updPending && !busy() && applyUpdate(), 300));
 async function checkUpdate(manual) {
   if (!swReg) { if (manual) toast('Las actualizaciones solo funcionan en la web publicada'); return; }
   try { await swReg.update(); } catch {}
-  if (swReg.waiting) showUpdate();
-  else if (manual) setTimeout(() => toast(swReg.installing ? 'Descargando la actualización…' : `✅ Ya tienes la última versión (${APP_VERSION})`), 600);
+  if (manual) setTimeout(() => toast(swReg.installing || swReg.waiting ? 'Descargando la actualización…' : `✅ Ya tienes la última versión (${APP_VERSION})`), 600);
 }
-$('#updNow').onclick = () => {
-  $('#updNow').textContent = 'Actualizando…';
-  store.set('updatedFrom', APP_VERSION);
-  if (swReg && swReg.waiting) swReg.waiting.postMessage('skipWaiting'); else location.reload();
-};
-$('#updLater').onclick = () => $('#upd').classList.add('hidden');
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(reg => {
     swReg = reg;
-    if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+    if (reg.waiting) reg.waiting.postMessage('skipWaiting');   // por si quedó esperando una versión antigua
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing; if (!nw) return;
-      nw.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); });
+      nw.addEventListener('statechange', () => { if (nw.state === 'installed' && reg.waiting) reg.waiting.postMessage('skipWaiting'); });
     });
     setInterval(() => checkUpdate(false), 30 * 60 * 1000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(false); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate(false);
+      else if (updPending) applyUpdate();
+    });
   });
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !store.get('updatedFrom', null)) return; reloaded = true; location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; applyUpdate(); });
 }
-{ const from = store.get('updatedFrom', null); if (from && from !== APP_VERSION) { store.set('updatedFrom', null); setTimeout(() => toast(`✅ Actualizada a la versión ${APP_VERSION}`, 3500), 1200); } else if (from) store.set('updatedFrom', null); }
+/* Aviso «La app se ha actualizado» la primera vez que se abre una versión nueva */
+{
+  const last = store.get('appVersion', null);
+  const used = Object.keys(localStorage).some(k => k.startsWith('pdxl_') && k !== 'pdxl_appVersion');
+  store.set('appVersion', APP_VERSION); store.set('updatedFrom', null);
+  if (!PUBLIC && last !== APP_VERSION && (last || used)) {
+    $('#updTxt').textContent = `Versión ${APP_VERSION} · ${APP_NEWS}`;
+    setTimeout(() => {
+      $('#upd').classList.remove('hidden');
+      const t = setTimeout(() => $('#upd').classList.add('hidden'), 8000);
+      $('#updClose').onclick = () => { clearTimeout(t); $('#upd').classList.add('hidden'); };
+    }, 1200);
+  }
+}
 
 /* ================= VISTA PÚBLICA (?ver=Entrenador) ================= */
 const pubState = { tab: 'faltan', q: '', region: 'all', sel: new Set(), data: null };

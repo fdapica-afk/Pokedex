@@ -97,6 +97,15 @@ body.light .legbar .lr i{color:#b45309}
 .legbar .lx{align-self:flex-start;background:none;border:0;color:var(--tx3);font-size:15px;padding:4px 6px;line-height:1}
 .legbar .lt{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:800;color:var(--tx3);text-transform:uppercase;letter-spacing:.04em;padding-left:2px}
 .qsec .legbar{padding:0;margin:0 0 4px}
+.legcnt{max-width:1200px;margin:6px auto 0;padding:0 12px}
+.legcnt>div{background:linear-gradient(135deg,rgba(250,204,21,.16),rgba(245,158,11,.08));border:1px solid rgba(234,179,8,.45);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.legcnt h4{margin:0;font-size:13px;display:flex;justify-content:space-between;align-items:baseline}
+.legcnt h4 span{font-size:11px;font-weight:600;color:var(--tx3)}
+.legcnt .lc{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px;color:var(--tx2)}
+.legcnt .lc b{display:block;font-size:13px}
+.legcnt .lc .D b{color:#93c5fd} .legcnt .lc .R b{color:#fda4af}
+body.light .legcnt .lc .D b{color:#1d4ed8} body.light .legcnt .lc .R b{color:#be123c}
+.legcnt .bar{margin-top:4px}
 .sobran{max-width:1200px;margin:4px auto 0;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
 .sobran span{flex:1;min-width:0;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);border-radius:10px;padding:7px 9px;line-height:1.3}
 .sobran button{font-size:12px;font-weight:800;padding:8px 10px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--tx);white-space:nowrap}
@@ -550,6 +559,7 @@ body.light .qi button.c1{color:#5b21b6}
       </div>
     </section>
 
+    <div id="legCnt" class="legcnt hidden"></div>
     <div id="legBar" class="legbar hidden"></div>
     <div id="sobranBar" class="sobran hidden"></div>
     <div class="summary">
@@ -609,7 +619,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script>
 'use strict';
 const APP_VERSION = '4.9.0';
-const APP_NEWS = 'Nuevo aviso 👑 cuando hay en incursiones un legendario que os falta con suerte.';
+const APP_NEWS = 'Aviso 👑 de legendarios en incursiones que os faltan, contador en el filtro 👑 y logros de legendarios.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -939,6 +949,15 @@ function legendHTML(dismiss) {
     const when = start ? ` desde el ${longDay(start)}${end ? ` hasta el ${longDay(end)}` : ''}` : end ? ` hasta el ${longDay(end)}` : '';
     return `<div class="lr" data-open="${s.key}"><img src="${ART(s.id)}" alt=""><span>👑 <b>${esc(s.name)}</b> ${where[kind]}${when}: <i>${who}</i>${kind === 'shadow' ? '. Hay que purificarlo para poder cambiarlo.' : ''}</span></div>`;
   }).join('')}</div>`;
+}
+/* 👑 Contador de legendarios: solo se ve con el filtro 👑 Legendarios */
+const legPool = () => SPECIES.filter(s => LEGEND.has(s.id));
+function renderLegCnt() {
+  const el = $('#legCnt'), on = state.xf === 'legend';
+  el.classList.toggle('hidden', !on); if (!on) return;
+  const pool = legPool(), n = pool.length;
+  const one = t => { const c = pool.filter(s => L(t, s.key)).length; return `<div class="${t[0]}"><b>${t}</b>${c}/${n} · ${c === n ? '¡todos! 🎉' : `faltan ${n - c}`}<div class="bar"><div style="width:${n ? c / n * 100 : 0}%;background:${t[0] === 'D' ? '#3b82f6' : '#f43f5e'}"></div></div></div>`; };
+  el.innerHTML = `<div><h4>👑 Legendarios con suerte<span>${n} posibles en GO</span></h4><div class="lc">${one('Dapica03')}${one('Rulotgar')}</div></div>`;
 }
 function renderLegBar() {
   const el = $('#legBar'), h = PUBLIC ? '' : legendHTML(true);
@@ -1320,7 +1339,7 @@ function renderDex() {
   document.querySelectorAll('#extraChips .chip').forEach(b => b.classList.toggle('on', b.dataset.x === state.xf));
   $('#sumCount').textContent = list.length;
   $('#sumLabel').textContent = state.xf === 'sobran' ? 'copias que sobran' : { me: 'me faltan con suerte', other: `le faltan a ${state.other}`, both: 'nos faltan a los dos', all: 'Pokémon' }[state.view];
-  renderSobran(); renderLegBar();
+  renderSobran(); renderLegBar(); renderLegCnt();
   $('#compactTxt').textContent = state.compact ? '▣' : '▦';
   $('#btnSelect').textContent = state.selecting ? '✖️' : '☑️';
   renderJump(list);
@@ -1935,6 +1954,12 @@ function achievements(t) {
     const pool = SPECIES.filter(s => s.region === k); if (!pool.length) return;
     list.push({ id: 'r' + k, e: '🗺️', name: `${name} completa`, desc: `${pool.length} Pokémon`, cur: pool.filter(s => L(t, s.key)).length, max: pool.length });
   });
+  REGIONS.forEach(([k, name]) => {
+    const pool = SPECIES.filter(s => s.region === k && LEGEND.has(s.id)); if (!pool.length) return;
+    list.push({ id: 'L' + k, e: '👑', name: `Legendarios de ${name}`, desc: `${pool.length} legendario${pool.length === 1 ? '' : 's'}`, cur: pool.filter(s => L(t, s.key)).length, max: pool.length });
+  });
+  const lp = SPECIES.filter(s => LEGEND.has(s.id));
+  list.push({ id: 'legend', e: '👑', name: 'Todos los legendarios', desc: `${lp.length} legendarios`, cur: lp.filter(s => L(t, s.key)).length, max: lp.length });
   const reg = SPECIES.filter(s => REGIONAL[s.id]);
   list.push({ id: 'regional', e: '🌍', name: 'Trotamundos', desc: 'Todos los exclusivos regionales', cur: reg.filter(s => L(t, s.key)).length, max: reg.length });
   if (showForms()) list.push({ id: 'forms', e: '🎭', name: 'Coleccionista de formas', desc: `${FORMS.length} formas`, cur: FORMS.filter(f => L(t, f.key)).length, max: FORMS.length });
@@ -1948,8 +1973,8 @@ function checkAchievements(silent) {
   const fresh = done.filter(id => !seen.includes(id));
   if (fresh.length) {
     store.set(key, [...new Set([...seen, ...done])]);
-    const a = achievements(state.me).find(x => x.id === fresh[0]);
-    if (!silent) { confetti(); toast(`🏅 ¡Nuevo logro: ${a.e} ${a.name}!`, 4000); }
+    const all = achievements(state.me), ns = fresh.map(id => all.find(x => x.id === id)).filter(Boolean).map(a => `${a.e} ${a.name}`);
+    if (!silent && ns.length) { confetti(); toast(ns.length === 1 ? `🏅 ¡Nuevo logro: ${ns[0]}!` : `🏅 ¡Nuevos logros: ${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}!`, 4500); }
   }
 }
 function renderAch() {

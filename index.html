@@ -86,6 +86,17 @@ body.m-all .card.c .chk span{background:var(--accent);border-color:var(--accent)
 .chip-sep{width:1px;background:var(--line);flex:none;margin:4px 2px}
 .summary{max-width:1200px;margin:0 auto;padding:6px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--tx3)}
 .summary b{color:var(--tx)}
+.legbar{max-width:1200px;margin:6px auto 0;padding:0 12px}
+.legbar .lb{display:flex;flex-direction:column;gap:2px;background:linear-gradient(135deg,rgba(250,204,21,.16),rgba(245,158,11,.08));border:1px solid rgba(234,179,8,.45);border-radius:12px;padding:6px 6px 6px 8px}
+.legbar .lr{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.3;color:var(--tx2);cursor:pointer}
+.legbar .lr img{width:38px;height:38px;flex:none;object-fit:contain}
+.legbar .lr span{flex:1;min-width:0}
+.legbar .lr b{color:var(--tx)}
+.legbar .lr i{font-style:normal;font-weight:700;color:#fcd34d}
+body.light .legbar .lr i{color:#b45309}
+.legbar .lx{align-self:flex-start;background:none;border:0;color:var(--tx3);font-size:15px;padding:4px 6px;line-height:1}
+.legbar .lt{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:800;color:var(--tx3);text-transform:uppercase;letter-spacing:.04em;padding-left:2px}
+.qsec .legbar{padding:0;margin:0 0 4px}
 .sobran{max-width:1200px;margin:4px auto 0;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
 .sobran span{flex:1;min-width:0;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);border-radius:10px;padding:7px 9px;line-height:1.3}
 .sobran button{font-size:12px;font-weight:800;padding:8px 10px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--tx);white-space:nowrap}
@@ -539,6 +550,7 @@ body.light .qi button.c1{color:#5b21b6}
       </div>
     </section>
 
+    <div id="legBar" class="legbar hidden"></div>
     <div id="sobranBar" class="sobran hidden"></div>
     <div class="summary">
       <div><b id="sumCount">0</b> <span id="sumLabel">Pokémon</span></div>
@@ -596,8 +608,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.8.0';
-const APP_NEWS = 'Ahora la app se actualiza sola, sin tener que pulsar nada.';
+const APP_VERSION = '4.9.0';
+const APP_NEWS = 'Nuevo aviso 👑 cuando hay en incursiones un legendario que os falta con suerte.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -893,8 +905,50 @@ function buildLive(data, manual) {
     active.unshift({ name: manual.titulo, start: new Date(manual.desde + 'T00:00'), end: new Date(manual.hasta + 'T23:59'), mons: [], spawns: true });
   }
   UPCOMING.sort((a, b) => a.start - b.start);
+  LEG_RAIDS = legendRaids(data, manual);
   EVENT = (EV.size || active.length) ? { active, updated: data ? new Date(data.at) : null } : null;
 }
+/* 👑 Legendarios en incursiones esta semana (activos o que empiezan en menos de 7 días) */
+let LEG_RAIDS = [];
+function legendRaids(data, manual) {
+  const now = Date.now(), week = now + 7 * 864e5, out = new Map(), ended = new Set();
+  const put = (id, r) => { if (!LEGEND.has(id) || !BY_ID.has(id)) return; const p = out.get(id); if (!p || (r.start || 0) < (p.start || 0)) out.set(id, r); };
+  if (data) {
+    (data.ev || []).forEach(e => {
+      const bosses = e.extraData?.raidbattles?.bosses || []; if (!bosses.length || !e.start || !e.end) return;
+      const st = new Date(e.start), en = new Date(e.end); if (isNaN(st) || isNaN(en)) return;
+      const kind = /Shadow/i.test(e.name) ? 'shadow' : /Mega/i.test(e.name) ? 'mega' : 'raid';
+      bosses.forEach(b => { const id = dexOf(b.image); if (en < now) { ended.add(id); return; } if (st > week) return; put(id, { id, kind, start: st > now ? st : null, end: en }); });
+    });
+    /* La lista de incursiones de Leek Duck no trae fechas: solo vale si no es de un evento que ya terminó */
+    (data.rd || []).forEach(r => { const id = dexOf(r.image); if (out.has(id) || ended.has(id)) return; put(id, { id, kind: /^Shadow /.test(r.name) ? 'shadow' : /Mega/.test(r.tier) ? 'mega' : 'raid', start: null, end: null }); });
+  }
+  if (manual) manual.items.forEach(it => { if (/incursi/i.test(it.como) && !out.has(it.id)) put(it.id, { id: it.id, kind: /oscur/i.test(it.como) ? 'shadow' : /mega/i.test(it.como) ? 'mega' : 'raid', start: null, end: new Date(manual.hasta + 'T22:00') }); });
+  return [...out.values()].sort((a, b) => (a.start || 0) - (b.start || 0) || a.id - b.id);
+}
+const longDay = d => d - Date.now() < 7 * 864e5 ? d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' }).replace(',', '') : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
+function legendHTML(dismiss) {
+  const me = state.me, ot = state.other, hid = dismiss ? store.get('legHide', []) : [];
+  const rows = LEG_RAIDS.map(r => ({ ...r, s: BY_ID.get(r.id), k: r.id + '@' + (r.end ? +r.end : 0) }))
+    .filter(r => r.s && (!L(me, r.s.key) || !L(ot, r.s.key)) && !hid.includes(r.k));
+  if (!rows.length) return '';
+  const where = { raid: 'en incursiones', mega: 'en megaincursiones', shadow: 'en incursiones oscuras' };
+  return `<div class="lb">${dismiss ? `<div class="lt">👑 Legendarios en incursiones<button class="lx" data-legx="${rows.map(r => r.k).join(',')}" title="Ocultar hasta que salga otro">✕</button></div>` : ''}${rows.map(({ s, kind, start, end }) => {
+    const a = !L(me, s.key), b = !L(ot, s.key);
+    const who = a && b ? 'os falta a los dos' : a ? 'te falta a ti' : `le falta a ${esc(ot)}, captúralo tú`;
+    const when = start ? ` desde el ${longDay(start)}${end ? ` hasta el ${longDay(end)}` : ''}` : end ? ` hasta el ${longDay(end)}` : '';
+    return `<div class="lr" data-open="${s.key}"><img src="${ART(s.id)}" alt=""><span>👑 <b>${esc(s.name)}</b> ${where[kind]}${when}: <i>${who}</i>${kind === 'shadow' ? '. Hay que purificarlo para poder cambiarlo.' : ''}</span></div>`;
+  }).join('')}</div>`;
+}
+function renderLegBar() {
+  const el = $('#legBar'), h = PUBLIC ? '' : legendHTML(true);
+  el.classList.toggle('hidden', !h); el.innerHTML = h;
+}
+$('#legBar').onclick = e => {
+  const x = e.target.closest('[data-legx]');
+  if (x) { const cur = LEG_RAIDS.map(r => r.id + '@' + (r.end ? +r.end : 0)); store.set('legHide', [...new Set([...store.get('legHide', []).filter(k => cur.includes(k)), ...x.dataset.legx.split(',')])]); renderLegBar(); return; }
+  const o = e.target.closest('[data-open]'); if (o) openDetail(o.dataset.open);
+};
 const evHow = s => (EV.get(s.id) || []).map(x => x.t).join(' · ');
 const evCat = (s, c) => !c || (EV.get(s.id) || []).some(x => x.c === c);
 const showForms = () => false;   // la Pokédex con suerte de GO no registra las formas aparte
@@ -1266,7 +1320,7 @@ function renderDex() {
   document.querySelectorAll('#extraChips .chip').forEach(b => b.classList.toggle('on', b.dataset.x === state.xf));
   $('#sumCount').textContent = list.length;
   $('#sumLabel').textContent = state.xf === 'sobran' ? 'copias que sobran' : { me: 'me faltan con suerte', other: `le faltan a ${state.other}`, both: 'nos faltan a los dos', all: 'Pokémon' }[state.view];
-  renderSobran();
+  renderSobran(); renderLegBar();
   $('#compactTxt').textContent = state.compact ? '▣' : '▦';
   $('#btnSelect').textContent = state.selecting ? '✖️' : '☑️';
   renderJump(list);
@@ -1742,7 +1796,9 @@ function eventSection() {
   const grp = (title, list, mode, empty) => { const cut = list.length > 8 && !evShowAll[mode]; return `<div class="evg"><h4>${title}<span>${list.length}</span></h4>${list.length ? (cut ? list.slice(0, 8) : list).map(s => item(s, mode)).join('') : `<p class="tip">${empty}</p>`}${list.length > 8 ? `<button class="more" data-evmore="${mode}">${cut ? `Ver todos (${list.length})` : 'Ver menos'}</button>` : ''}</div>`; };
   const cats = Object.entries(EV_CATS).filter(([c]) => SPECIES.some(s => evCat(s, c)));
   const names = activeEvents();
+  const leg = legendHTML(false);
   return `<div class="qsec"><h3>🔥 Esta semana en GO <span>${SPECIES.filter(s => EV.has(s.id)).length} Pokémon</span></h3>
+    ${leg ? `<div class="legbar">${leg}</div>` : ''}
     ${names.length ? `<button class="evbtn" id="evAllBtn"><span>📅 Ver los ${names.length} eventos de esta semana</span><b>›</b></button>` : ''}
     <div class="evcats"><button data-evcat="" class="${state.evCat ? '' : 'on'}">Todo</button>${cats.map(([c, l]) => `<button data-evcat="${c}" class="${state.evCat === c ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${grp(`🎯 Captura para ${ot}`, forOther, 'give', `Nada que capturar para ${ot}.`)}

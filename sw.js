@@ -1,5 +1,5 @@
 /* Service worker: permite usar la Pokédex sin conexión. Las versiones nuevas se activan solas y la app avisa de que se ha actualizado. */
-const VERSION = 'v4.8.0';
+const VERSION = 'v4.9.0';
 const SHELL = 'pdx-shell-' + VERSION;
 const LIBS = 'pdx-libs-v1';
 const IMGS = 'pdx-img-v1';

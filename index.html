@@ -289,6 +289,8 @@ body.light .overlay{background:rgba(15,23,42,.45)}
 /* Insignias de la tarjeta */
 .cb{position:absolute;right:6px;top:30px;display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12px;line-height:1}
 .cb .xn{font-size:10px;font-weight:800;background:#6d28d9;color:#fff;border-radius:6px;padding:2px 4px}
+.cevo{font-size:10.5px;font-weight:700;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+body.light .cevo{color:#047857}
 .card.sel{outline:3px solid var(--accent);outline-offset:-1px}
 .card.sel::after{content:"✓";position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:18px}
 
@@ -297,7 +299,7 @@ body.compact .grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 @media(min-width:560px){body.compact .grid{grid-template-columns:repeat(7,minmax(0,1fr))}}
 @media(min-width:820px){body.compact .grid{grid-template-columns:repeat(10,minmax(0,1fr))}}
 body.compact .card{padding:3px 3px 5px;border-radius:10px;contain-intrinsic-size:auto 96px}
-body.compact .cname,body.compact .fbadge,body.compact .cb{display:none}
+body.compact .cname,body.compact .fbadge,body.compact .cb,body.compact .cevo{display:none}
 body.compact .num{font-size:9px}
 body.compact .chk{width:22px;height:22px}
 body.compact .chk span{width:16px;height:16px;font-size:10px}
@@ -618,8 +620,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.0';
-const APP_NEWS = 'Aviso 👑 de legendarios en incursiones que os faltan, contador en el filtro 👑 y logros de legendarios.';
+const APP_VERSION = '4.9.1';
+const APP_NEWS = 'Con 🔁 Tengo también salen las preevoluciones que el otro ya tiene con suerte si le faltan sus evoluciones (🧬).';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -772,6 +774,7 @@ async function loadData() {
     id, key: String(id), name, n: norm(name), types: tps(t), gen, chain, from, region: regionOf(id), forms: []
   }));
   SPECIES.forEach(s => { BY_ID.set(s.id, s); BY_KEY.set(s.key, s); });
+  KIDS.clear(); SPECIES.forEach(s => { if (s.from) { if (!KIDS.has(s.from)) KIDS.set(s.from, []); KIDS.get(s.from).push(s.id); } });
   d.F.forEach(([sid, pid, cat, suf, n, t]) => {
     const s = BY_ID.get(sid); if (!s || cat === 'm') return;
     const label = cat === 'g' ? 'Gigamax' : (FORM_LABELS[suf] || n || suf.replace(/-/g, ' '));
@@ -1001,6 +1004,18 @@ function evoFrom(t, s) {
   while (f && guard++ < 5) { if (L(t, String(f))) return BY_ID.get(f) || null; f = FROM.get(f); }
   return null;
 }
+/* 🧬 Evoluciones (ya salidas e intercambiables) que le faltan con suerte a t: aunque tenga esta con suerte,
+   una copia suya le sirve para evolucionarla (p. ej. tiene Charcadet pero le faltan Armarouge y Ceruledge) */
+const KIDS = new Map();
+function evoNeeds(t, s) {
+  const out = [], seen = new Set(), walk = id => (KIDS.get(id) || []).forEach(k => {
+    if (seen.has(k)) return; seen.add(k);
+    const d = BY_ID.get(k); if (d && !L(t, d.key)) out.push(d); walk(k);
+  });
+  walk(s.id); return out;
+}
+/* ¿Le sirve a t una copia de s? Si no lo tiene con suerte, o si le falta alguna de sus evoluciones */
+const wants = (t, s) => !L(t, s.key) || evoNeeds(t, s).length > 0;
 /* Amistad: cada uno guarda la suya; vale la más reciente */
 function friendInfo() {
   const a = D('Dapica03').friend, b = D('Rulotgar').friend;
@@ -1116,7 +1131,7 @@ function setLucky(map, stamp = true) {
     ch.luckyAt[k] = v && stamp ? now : null;
     if (v && M(me, k)) ch.meet[k] = null;
     // Ya lo tenéis los dos con suerte: tus copias ya no le sirven a nadie
-    if (v && ot && L(ot, k) && X(me, k)) { ch.extra[k] = null; if (D(me).year[k]) ch.year[k] = null; gone++; }
+    if (v && ot && L(ot, k) && X(me, k) && !(BY_KEY.get(k) && evoNeeds(ot, BY_KEY.get(k)).length)) { ch.extra[k] = null; if (D(me).year[k]) ch.year[k] = null; gone++; }
   }
   for (const f of ['meet', 'extra', 'year']) if (!Object.keys(ch[f]).length) delete ch[f];
   write(ch);
@@ -1234,12 +1249,12 @@ function filtered() {
   const qNum = /^\d+$/.test(q) ? String(parseInt(q, 10)) : null;
   const qExact = qNum && (/^\s*#/.test(state.q) || /^0/.test(q));
   const type = state.type === 'all' ? null : +state.type;
-  const miss = state.region === 'forms' ? missing : missingBase;
+  const miss = state.region === 'forms' ? missing : (state.xf === 'extra' || state.xf === 'oextra') ? (t, s) => wants(t, s) : missingBase;
   const out = SPECIES.filter(s => {
     if (!inRegion(s)) return false;
     if (q) { if (qNum) { if (qExact ? s.key !== qNum : !s.key.startsWith(qNum)) return false; } else if (!s.n.includes(q)) return false; }
     if (type !== null && !s.types.includes(type)) return false;
-    if (state.xf === 'sobran') return X(me, s.key) > 0 && L(ot, s.key);
+    if (state.xf === 'sobran') return X(me, s.key) > 0 && !wants(ot, s);
     if (state.view === 'me' && !miss(me, s)) return false;
     if (state.view === 'other' && !miss(ot, s)) return false;
     if (state.view === 'both' && !(miss(me, s) && miss(ot, s))) return false;
@@ -1273,6 +1288,11 @@ function pill(t, key) {
   return `<${mine ? 'button' : 'span'} class="pl ${t[0]} ${on ? 'on' : ''} ${mine ? 'mine' : ''}" ${mine ? 'data-tg="' + key + '"' : ''}>${t[0]} ${on ? '🍀' : '—'}</${mine ? 'button' : 'span'}>`;
 }
 
+/* Con 🔁 Tengo / Él tiene: si quien lo recibe ya lo tiene con suerte, se le pasa para evolucionarlo. Devuelve «Armarouge, Ceruledge» */
+function evoFor(s, to = state.xf === 'extra' ? state.other : state.xf === 'oextra' ? state.me : null) {
+  if (!to || !L(to, s.key)) return '';
+  return evoNeeds(to, s).map(d => d.name).join(', ');
+}
 function cardHTML(s) {
   const me = state.me, ot = state.other, c = L(me, s.key);
   let fb = '';
@@ -1288,11 +1308,12 @@ function cardHTML(s) {
   if (OLD(me, s.key)) b.push('🕰️');
   if (EV.has(s.id)) b.push('🔥');
   if (evoFrom(me, s)) b.push('🧬');
+  const ev = evoFor(s);
   return `<div class="card ${c ? 'c' : ''} ${state.sel.has(s.key) ? 'sel' : ''}" data-k="${s.key}" data-r="${s.region}">
     <div class="ctop"><span class="num">${pad(s.id)}</span><button class="chk" aria-label="Marcar con suerte"><span>${c ? '🍀' : ''}</span></button></div>
     ${fb}<div class="cb">${b.join('')}</div>
     <div class="art"><img loading="lazy" decoding="async" alt="" src="${ART(s.id)}"></div>
-    <div class="cname">${esc(s.name)}</div>
+    <div class="cname">${esc(s.name)}</div>${ev ? `<div class="cevo" title="Para evolucionarlo a ${esc(ev)}">🧬 para ${esc(ev)}</div>` : ''}
     <div class="pls">${pill('Dapica03', s.key)}${pill('Rulotgar', s.key)}</div>
   </div>`;
 }
@@ -1313,7 +1334,7 @@ function render() {
 }
 
 /* 🗑️ Copias que sobran: tus copias de Pokémon que el otro ya tiene con suerte */
-const sobran = () => SPECIES.filter(s => X(state.me, s.key) > 0 && L(state.other, s.key));
+const sobran = () => SPECIES.filter(s => X(state.me, s.key) > 0 && !wants(state.other, s));
 function renderSobran() {
   const bar = $('#sobranBar'), on = state.xf === 'extra' || state.xf === 'sobran', n = on ? sobran().length : 0;
   bar.classList.toggle('hidden', !n);
@@ -1468,10 +1489,13 @@ function openShare(items, title, copiesOf) {
     <button class="btn tg" id="shImg" style="padding:14px;font-size:15px">📷 Enviar imagen (Telegram, WhatsApp…)</button>
     <p class="tip">Se abre el menú de compartir del móvil: elige Telegram y el chat.</p>
     <button class="btn" id="shTxt">💬 Enviar como texto</button></div></div>`);
-  const cp = s => copiesOf && X(copiesOf, s.key) ? ` x${X(copiesOf, s.key)}${OLD(copiesOf, s.key) ? ' 🕰️' : ''}` : '';
+  const to = copiesOf === state.me ? state.other : copiesOf === state.other ? state.me : null;
+  const evo = s => to && !s.sp ? evoFor(s, to) : '';
+  const cp0 = s => copiesOf && X(copiesOf, s.key) ? ` x${X(copiesOf, s.key)}${OLD(copiesOf, s.key) ? ' 🕰️' : ''}` : '';
+  const cp = s => cp0(s) + (evo(s) ? ` 🧬 para ${evo(s)}` : '');
   const txt = () => `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name : s.name}${cp(s)}`).join('\n')}${D(state.me).pub?.on ? `\n\nMi Pokédex con suerte: ${publicLink(state.me)}` : ''}`;
   $('#shTxt').onclick = () => shareText(items, title, cp);
-  $('#shImg').onclick = () => shareImage(items, title, cp);
+  $('#shImg').onclick = () => shareImage(items, title, cp0, evo);
 }
 async function shareText(items, title, cp = () => '') {
   const text = `${title} (${items.length})\n\n${items.map(s => `${pad(s.sp ? s.sp.id : s.id)} ${s.sp ? s.sp.name + ' (' + s.label + ')' : s.name}${cp(s)}`).join('\n')}`;
@@ -1484,7 +1508,7 @@ function loadImg(src) {
   const one = u => new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
   return one(src).then(i => i || one(src + (src.includes('?') ? '&' : '?') + 'cors=1'));
 }
-async function shareImage(items, title, cp = () => '') {
+async function shareImage(items, title, cp = () => '', evo = () => '') {
   toast('Preparando imagen…', 4000);
   const MAX = 80, list = items.slice(0, MAX), cols = 5, cw = 216, ch = 236, W = cols * cw + 40;
   const rows = Math.ceil(list.length / cols), H = 170 + rows * ch + (items.length > MAX ? 60 : 30);
@@ -1506,6 +1530,8 @@ async function shareImage(items, title, cp = () => '') {
     g.fillText(nm, x + cw / 2, y + ch - 24);
     const cn = cp(s).trim();
     if (cn) { g.font = 'bold 22px system-ui, sans-serif'; const tw = g.measureText(cn).width + 18; g.fillStyle = '#7c3aed'; g.beginPath(); g.roundRect ? g.roundRect(x + cw - 14 - tw, y + 14, tw, 34, 12) : g.rect(x + cw - 14 - tw, y + 14, tw, 34); g.fill(); g.fillStyle = '#fff'; g.fillText(cn, x + cw - 14 - tw / 2, y + 39); }
+    const ev = evo(s);
+    if (ev) { g.font = 'bold 19px system-ui, sans-serif'; let t = '🧬 ' + ev; while (g.measureText(t).width > cw - 40 && t.length > 5) t = t.slice(0, -2) + '…'; const tw = g.measureText(t).width + 16; g.fillStyle = '#047857'; g.beginPath(); g.roundRect ? g.roundRect(x + cw / 2 - tw / 2, y + ch - 110, tw, 30, 10) : g.rect(x + cw / 2 - tw / 2, y + ch - 110, tw, 30); g.fill(); g.fillStyle = '#fff'; g.fillText(t, x + cw / 2, y + ch - 88); }
     g.textAlign = 'left';
   });
   if (items.length > MAX) { g.fillStyle = '#94a3b8'; g.font = '26px system-ui'; g.fillText(`… y ${items.length - MAX} más`, 30, H - 24); }
@@ -1524,7 +1550,7 @@ async function shareCanvas(c, title, name = 'pokedex-suerte.png') {
 function tradeLists() {
   const me = state.me, ot = state.other;
   const ord = (who, other) => (a, b) => (OLD(who, b.key) ? 1 : 0) - (OLD(who, a.key) ? 1 : 0) || (P(other, b.key) ? 1 : 0) - (P(other, a.key) ? 1 : 0) || a.id - b.id;
-  return { give: SPECIES.filter(s => X(me, s.key) > 0 && !L(ot, s.key)).sort(ord(me, ot)), get: SPECIES.filter(s => X(ot, s.key) > 0 && !L(me, s.key)).sort(ord(ot, me)) };
+  return { give: SPECIES.filter(s => X(me, s.key) > 0 && wants(ot, s)).sort(ord(me, ot)), get: SPECIES.filter(s => X(ot, s.key) > 0 && wants(me, s)).sort(ord(ot, me)) };
 }
 async function shareTradeImage() {
   const me = state.me, ot = state.other, { give, get } = tradeLists();

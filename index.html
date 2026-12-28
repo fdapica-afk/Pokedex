@@ -57,10 +57,12 @@ header{position:sticky;top:0;z-index:40;background:rgba(15,23,42,.94);backdrop-f
 .controls{max-width:1200px;margin:0 auto;padding:10px 10px 4px;display:flex;flex-direction:column;gap:8px}
 .row{display:flex;gap:6px;align-items:center}
 .search{position:relative;flex:1}
-.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--tx4)}
+.search>svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--tx4)}
 .search input{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 34px 10px 36px;font-size:15px;outline:none}
 .search input:focus{border-color:var(--accent)}
 .search .clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);color:var(--tx3);padding:6px}
+#q::-webkit-search-cancel-button{display:none}
+.search .clear svg{display:block}
 select.sel{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:9px 8px;font-size:14px;color:var(--tx2);outline:none;min-width:0}
 .row .sel{flex:1}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
@@ -620,8 +622,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.1';
-const APP_NEWS = 'Con 🔁 Tengo también salen las preevoluciones que el otro ya tiene con suerte si le faltan sus evoluciones (🧬).';
+const APP_VERSION = '4.9.2';
+const APP_NEWS = 'Arreglados 19 fallos: restaurar copias y «Deshacer» ya no borran datos, la app abre aunque fallen los eventos y la suerte garantizada llega hasta 2021.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -728,7 +730,12 @@ const SPECIAL = new Set([144, 145, 146, 150, 243, 244, 245, 249, 250, 377, 378, 
 const FRIEND_LEVELS = { good: 'Buen amigo', great: 'Gran amigo', ultra: 'Amigo ultra', best: 'Mejor amigo' };
 const COST = { good: [100, 20000, 20000, 1000000], great: [100, 16000, 16000, 800000], ultra: [100, 1600, 1600, 80000], best: [100, 800, 800, 40000] };
 const NEXT_LEVEL = { good: 'great', great: 'ultra', ultra: 'best' };
-const YEARS = [['', '—'], ['2016', '2016'], ['2017', '2017'], ['2018', '2018'], ['2019', '2019 o después']];
+/* '2019' es de versiones anteriores y significaba «2019 o después»: no se sabe el año, así que no cuenta como garantizada. 2019 exacto se guarda como '2019x'. */
+const YEARS = [['', '—'], ['2016', '2016'], ['2017', '2017'], ['2018', '2018'], ['2019x', '2019'], ['2020', '2020'], ['2021', '2021'], ['2022', '2022 o después']];
+const YEAR_OLD = ['2019', '2019 o después (elige el año)'];
+const yrLabel = v => v === '2019' ? '2019 o después' : (YEARS.find(y => y[0] === v) || [v, v])[1];
+/* Suerte garantizada: desde el 29-12-2026 a las 18:00 UTC son 55 intercambios con Pokémon de 2021 o antes (hasta entonces, 45 y 2020) */
+const oldRule = () => Date.now() >= Date.UTC(2026, 11, 29, 18) ? { max: 55, year: 2021 } : { max: 45, year: 2020 };
 const fmt = n => n.toLocaleString('es-ES');
 const PUBLIC = new URLSearchParams(location.search).get('ver');
 const APP_URL = location.origin + location.pathname;
@@ -738,6 +745,7 @@ const ART = (pid) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/s
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const squash = s => norm(s).replace(/[^a-z0-9♀♂]/g, '');   // «mr mime» = «Mr. Mime», «ho oh» = «Ho-Oh»
 const pad = n => '#' + String(n).padStart(4, '0');
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pdxl_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -753,6 +761,8 @@ function toastAction(msg, label, cb, ms = 5000) {
   t.querySelector('.tact').onclick = () => { t.classList.add('hidden'); cb(); };
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.add('hidden'), ms);
 }
+/* No tapa un «Deshacer» que todavía se puede pulsar */
+function toastAfterUndo(msg, ms) { const t = $('#toast'); !t.classList.contains('hidden') && t.querySelector('.tact') ? setTimeout(() => toastAfterUndo(msg, ms), 300) : toast(msg, ms); }
 const typeTag = i => `<span class="tp" style="background:${TYPES[i][1]}">${TYPES[i][0]}</span>`;
 const icon = (id, cls = 'i') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 const vib = () => { if (navigator.vibrate) navigator.vibrate(12); };
@@ -762,28 +772,58 @@ let SPECIES = [], BY_ID = new Map(), BY_KEY = new Map(), FORMS = [], FROM = new 
 let EVENT = null, EV = new Map();   // 🔥 lo que sale esta semana (eventos.json)
 const regionOf = id => (REGIONS.find(r => id >= r[2] && id <= r[3]) || REGIONS[9])[0];
 
+let RAW = null, LIVE = { data: null, manual: null };
 async function loadData() {
   const r = await fetch('pokedex-data.json?v=' + DATA_VERSION);
   if (!r.ok) throw new Error('No se pudieron cargar los datos');
-  const d = await r.json();
+  RAW = await r.json();
+  RAW.P.forEach(p => FROM.set(p[0], p[5]));
+  LIVE.data = cachedLive();   // los últimos eventos guardados; los nuevos llegan por detrás, sin hacer esperar
+  applyLive();
+  refreshLive();
+}
+function buildSpecies() {
   const tps = t => [...t].map(c => parseInt(c, 36));
-  d.P.forEach(p => FROM.set(p[0], p[5]));
-  const live = await fetchLive();
-  releaseFromLive(live.data);
-  SPECIES = d.P.filter(p => !HIDDEN.has(p[0])).map(([id, name, t, gen, chain, from]) => ({
-    id, key: String(id), name, n: norm(name), types: tps(t), gen, chain, from, region: regionOf(id), forms: []
+  BY_ID.clear(); BY_KEY.clear(); KIDS.clear(); FORMS = [];
+  SPECIES = RAW.P.filter(p => !HIDDEN.has(p[0])).map(([id, name, t, gen, chain, from]) => ({
+    id, key: String(id), name, n: squash(name), types: tps(t), gen, chain, from, region: regionOf(id), forms: []
   }));
   SPECIES.forEach(s => { BY_ID.set(s.id, s); BY_KEY.set(s.key, s); });
-  KIDS.clear(); SPECIES.forEach(s => { if (s.from) { if (!KIDS.has(s.from)) KIDS.set(s.from, []); KIDS.get(s.from).push(s.id); } });
-  d.F.forEach(([sid, pid, cat, suf, n, t]) => {
+  SPECIES.forEach(s => { if (s.from) { if (!KIDS.has(s.from)) KIDS.set(s.from, []); KIDS.get(s.from).push(s.id); } });
+  RAW.F.forEach(([sid, pid, cat, suf, n, t]) => {
     const s = BY_ID.get(sid); if (!s || cat === 'm') return;
     const label = cat === 'g' ? 'Gigamax' : (FORM_LABELS[suf] || n || suf.replace(/-/g, ' '));
     const f = { key: 'f' + pid, pid, sid, cat, label, types: tps(t), sp: s };
     s.forms.push(f); FORMS.push(f); BY_KEY.set(f.key, f);
   });
   SPECIES.forEach(s => s.forms.sort((a, b) => FORM_ORDER[a.cat] - FORM_ORDER[b.cat] || a.pid - b.pid));
-  buildLive(live.data, live.manual);
 }
+/* Los eventos vienen de fuera: si algo falla aquí, la Pokédex tiene que seguir funcionando */
+function applyLive() {
+  try { releaseFromLive(LIVE.data); } catch (e) { console.warn('Debuts:', e); }
+  buildSpecies();
+  try { buildLive(LIVE.data, LIVE.manual); }
+  catch (e) { console.warn('Eventos:', e); EV = new Map(); UPCOMING = []; LEG_RAIDS = []; EVENT = null; }
+}
+let liveBusy = false, liveAt = 0;
+async function refreshLive() {
+  if (liveBusy) return;
+  liveBusy = true;
+  try { const l = await fetchLive(); LIVE = l; if (l.ok) liveAt = Date.now(); } catch (e) { console.warn('Eventos:', e); }
+  liveBusy = false;
+  repaintLive();
+}
+function repaintLive() {
+  applyLive(); shareReleased();
+  if (!PUBLIC) return scheduleRender();
+  if (pubState.data && document.activeElement?.id !== 'pq') renderPublic();
+}
+/* Al volver a la app: quita lo que ya ha terminado y, si ha pasado más de una hora, vuelve a pedir los eventos */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !RAW) return;
+  repaintLive();
+  if (Date.now() - liveAt > 36e5) refreshLive();
+});
 
 /* ================= 🔥 EVENTOS EN VIVO =================
    Se actualiza solo: lee cada vez los datos públicos de Leek Duck (proyecto ScrapedDuck).
@@ -797,7 +837,7 @@ const ftime = d => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-d
 const TIER = { '1-Star Raids': 'Incursión 1★', '3-Star Raids': 'Incursión 3★', '5-Star Raids': 'Incursión 5★', 'Mega Raids': 'Megaincursión' };
 const TYPES_EN = {Normal:'Normal',Fire:'Fuego',Water:'Agua',Grass:'Planta',Electric:'Eléctrico',Ice:'Hielo',Fighting:'Lucha',Poison:'Veneno',Ground:'Tierra',Flying:'Volador',Psychic:'Psíquico',Bug:'Bicho',Rock:'Roca',Ghost:'Fantasma',Dragon:'Dragón',Dark:'Siniestro',Steel:'Acero',Fairy:'Hada'};
 function trTask(t) {
-  return t.replace(/<[^>]+>/g, '')
+  return t.replace(/<[^>]+>/g, '').replace(/^Win a raid$/i, 'Gana una incursión').replace(/^Send (\d+) Gifts? to friends/i, 'Envía $1 regalos a amigos')
     .replace(/(\w+)- or (\w+)-type Pokémon/g, (m, x, y) => `Pokémon de tipo ${TYPES_EN[x] || x} o ${TYPES_EN[y] || y}`)
     .replace(/(\w+)-type Pokémon/g, (m, x) => 'Pokémon de tipo ' + (TYPES_EN[x] || x))
     .replace(/^Win (a )?three-star raids? or higher/i, 'Gana incursiones de 3★ o más').replace(/^Win (a )?five-star raids?/i, 'Gana incursiones de 5★')
@@ -828,7 +868,14 @@ function trEv(n) {
     .replace(/\bMega (\S+)/g, 'Mega-$1').replace(/\bShadow (\S+)/g, '$1 oscuro').replace(/\bDynamax (\S+)/g, '$1 Dinamax').replace(/\bGigantamax (\S+)/g, '$1 Gigamax')
     .replace(/\(Therian Formes?\)/g, '(forma Tótem)').replace(/\(Incarnate Formes?\)/g, '(forma Avatar)').replace(/,? and /g, ' y ');
   const MES = { January: 'enero', February: 'febrero', March: 'marzo', April: 'abril', May: 'mayo', June: 'junio', July: 'julio', August: 'agosto', September: 'septiembre', October: 'octubre', November: 'noviembre', December: 'diciembre' };
+  const FIJOS = { 'Gone Fishing': 'De pesca', 'Winter Marathon: Warming Up': 'Maratón de invierno: calentamiento', 'Earn XP Every Day': 'Consigue PX cada día', 'Holiday Gift Timed Research': 'Investigación temporal: regalo de las fiestas' };
+  if (FIJOS[n]) return FIJOS[n];
   let m;
+  if ((m = n.match(/^\[Makeup\] (.+)$/))) return 'Repetición: ' + trEv(m[1]);
+  if ((m = n.match(/^(.+) Max Battle Day$/))) return `Día de combates Max: ${fixMon(m[1])}`;
+  if ((m = n.match(/^(.+) Super Mega Raid Day$/))) return `Día de supermegaincursiones: ${fixMon(m[1])}`;
+  if ((m = n.match(/^(.+) Community Day( Classic)?( \d{4})?$/)) && !MES[m[1]]) return `Día de la Comunidad${m[2] ? ' Clásico' : ''} de ${fixMon(m[1])}${m[3] || ''}`;
+  if ((m = n.match(/^Choose Your Path: (.+?) \((\w+) (\d+), (\d{4})\)$/)) && MES[m[2]]) return `Elige tu camino: ${m[1]} (${m[3]} de ${MES[m[2]]} de ${m[4]})`;
   if ((m = n.match(/^(.+) in 5-star Raid Battles$/))) return `${fixMon(m[1])} en incursiones de 5★`;
   if ((m = n.match(/^(.+) 5-star Raid Battles$/))) return `Incursiones de 5★: ${m[1]}`;
   if ((m = n.match(/^(.+) in Mega Raids$/))) return `${fixMon(m[1])} en megaincursiones`;
@@ -853,42 +900,90 @@ function trEv(n) {
   if ((m = n.match(/^(.+) Event( \d{4})?$/))) return `Evento ${m[1]}${m[2] || ''}`;
   return fixMon(n);
 }
-async function fetchLive() {
-  let data = null;
-  try {
-    const [ev, rd, eg, rs] = await Promise.all(['events', 'raids', 'eggs', 'research'].map(f => fetch(SD + f + '.min.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); })));
-    data = { ev, rd, eg, rs, at: Date.now() };
-    try { localStorage.setItem('pdxl_live', JSON.stringify(data)); } catch {}
-  } catch { try { data = JSON.parse(localStorage.getItem('pdxl_live') || 'null'); } catch {} }
-  let manual = null;
-  try { const e = await (await fetch('eventos.json?t=' + Date.now(), { cache: 'no-store' })).json(); if (Date.now() <= new Date(e.hasta + 'T23:59:59').getTime()) manual = e; } catch {}
-  return { data, manual };
+async function getJSON(url, ms = 12000) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(url, { cache: 'no-store', signal: ac.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
 }
-/* Debuts automáticos: si un Pokémon de la lista UNRELEASED ya sale en el juego, deja de ocultarse (y se recuerda). */
+const LIVE_FILES = { ev: 'events', rd: 'raids', eg: 'eggs', rs: 'research' };
+/* Deja solo lo que la app entiende, por si Leek Duck cambia el formato */
+const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
+function cleanLive(d) {
+  if (!d || typeof d !== 'object') return null;
+  const at = +d.at || 0, ats = d.ats || {}, txt = v => typeof v === 'string' ? v : '';
+  // Incursiones, huevos e investigación no traen fechas: con más de una semana ya no sirven
+  const fresh = k => Date.now() - (+ats[k] || at) < 7 * 864e5;
+  return {
+    at, ats,
+    ev: arr(d.ev).map(e => {
+      const x = e.extraData || {}, sp = x.spotlight, cd = x.communityday;
+      return { ...e, name: txt(e.name) || 'Evento', link: /^https:/.test(e.link) ? e.link : '', extraData: {
+        raidbattles: { bosses: arr(x.raidbattles?.bosses) }, spotlight: { list: sp ? (Array.isArray(sp.list) ? arr(sp.list) : [sp]) : [] },
+        communityday: { spawns: arr(cd?.spawns) }, generic: x.generic || {} } };
+    }),
+    rd: fresh('rd') ? arr(d.rd).map(r => ({ ...r, name: txt(r.name), tier: txt(r.tier) })) : [],
+    eg: fresh('eg') ? arr(d.eg).map(e => ({ ...e, eggType: txt(e.eggType) })) : [],
+    rs: fresh('rs') ? arr(d.rs).map(t => ({ text: txt(t.text), rewards: arr(t.rewards) })) : []
+  };
+}
+function rawLive() { try { const d = JSON.parse(localStorage.getItem('pdxl_live') || 'null'); return d && typeof d === 'object' ? d : null; } catch { return null; } }
+const cachedLive = () => cleanLive(rawLive());
+async function fetchLive() {
+  const old = rawLive() || {}, now = Date.now(), raw = { at: old.at || 0, ats: { ...old.ats } };
+  let good = 0;
+  const jobs = Object.entries(LIVE_FILES).map(async ([k, f]) => {
+    try { const v = await getJSON(SD + f + '.min.json'); if (!Array.isArray(v)) throw new Error('formato'); raw[k] = v; raw.ats[k] = now; good++; }
+    catch { raw[k] = old[k] || []; raw.ats[k] = +(old.ats?.[k] || old.at || 0); }   // si uno falla, se usa el último que se guardó
+  });
+  let manual = null;
+  const man = getJSON('eventos.json?t=' + now).then(e => {
+    if (e && Array.isArray(e.items) && now <= new Date(e.hasta + 'T23:59:59').getTime()) manual = { ...e, titulo: String(e.titulo || 'Evento'), items: arr(e.items).map(i => ({ id: +i.id, como: String(i.como || '') })) };
+  }).catch(() => {});
+  await Promise.all([...jobs, man]);
+  if (good) { raw.at = now; try { localStorage.setItem('pdxl_live', JSON.stringify(raw)); } catch {} }
+  return { data: raw.at ? cleanLive(raw) : null, manual, ok: good === 4 };
+}
+/* Debuts automáticos: si un Pokémon de la lista UNRELEASED ya sale en el juego, deja de ocultarse.
+   Se recuerda en el móvil y en Firebase (campo «rel»), para que los dos veáis los mismos. */
+const RELEASED = new Set();
+function addReleased(ids) {
+  const fresh = ids.map(Number).filter(id => UNRELEASED.includes(id) && !UNTRADEABLE.includes(id) && !RELEASED.has(id));
+  fresh.forEach(id => { RELEASED.add(id); HIDDEN.delete(id); });
+  if (fresh.length) store.set('rel', [...RELEASED]);
+  return fresh.length > 0;
+}
 function releaseFromLive(data) {
-  let rel = [];
-  try { rel = JSON.parse(localStorage.getItem('pdxl_rel') || '[]'); } catch {}
+  const seen = arr(store.get('rel', []).map?.(id => ({ id }))).map(x => x.id);
   if (data) {
-    const now = Date.now(), seen = new Set();
-    data.rd.forEach(r => seen.add(dexOf(r.image)));
-    data.eg.forEach(e => seen.add(dexOf(e.image)));
-    data.rs.forEach(t => (t.rewards || []).forEach(r => seen.add(dexOf(r.image))));
+    const now = Date.now(), see = b => seen.push(dexOf(b.image));
+    data.rd.forEach(see); data.eg.forEach(see); data.rs.forEach(t => t.rewards.forEach(see));
     data.ev.forEach(e => {
       if (!e.start || new Date(e.start) > now || (e.end && new Date(e.end) < now)) return;
-      const x = e.extraData || {};
-      [...(x.raidbattles?.bosses || []), ...(x.spotlight?.list || (x.spotlight ? [x.spotlight] : [])), ...(x.communityday?.spawns || [])].forEach(b => seen.add(dexOf(b.image)));
+      const x = e.extraData; [...x.raidbattles.bosses, ...x.spotlight.list, ...x.communityday.spawns].forEach(see);
     });
-    UNRELEASED.forEach(id => { if (seen.has(id) && !UNTRADEABLE.includes(id) && !rel.includes(id)) rel.push(id); });
-    try { localStorage.setItem('pdxl_rel', JSON.stringify(rel)); } catch {}
   }
-  rel.forEach(id => { if (!UNTRADEABLE.includes(id)) HIDDEN.delete(id); });
+  addReleased(seen);
+}
+function shareReleased() {
+  const me = state.me; if (!me || !state.loaded[me]) return;
+  const rel = {}; RELEASED.forEach(id => { if (!D(me).rel[id]) rel[id] = true; });
+  if (!Object.keys(rel).length) return;
+  Object.assign(D(me).rel, rel);
+  docRef(me).set({ rel }, { merge: true }).catch(e => console.warn('Debuts:', e));
 }
 function buildLive(data, manual) {
   EV = new Map(); UPCOMING = [];
-  const add = (id, t, c) => { if (!BY_ID.has(id)) return; const a = EV.get(id) || []; if (!a.some(x => x.t === t)) a.push({ t, c }); EV.set(id, a); };
+  const add = (id, t, c, sh = false) => { if (!BY_ID.has(id)) return; const a = EV.get(id) || []; if (!a.some(x => x.t === t)) a.push({ t, c, sh }); EV.set(id, a); };
   const now = Date.now(), week = now + 7 * 864e5, active = [];
   if (data) {
-    (data.rd || []).forEach(r => add(dexOf(r.image), TIER[r.tier] || 'Incursión', 'raid'));
+    // Las incursiones de 5★ y mega de un evento que ya terminó no cuentan, aunque sigan en la lista
+    const over = new Set(), on = new Set();
+    data.ev.forEach(e => { const en = new Date(e.end || NaN), st = new Date(e.start || NaN); if (!isNaN(en)) e.extraData.raidbattles.bosses.forEach(b => (en < now ? over : st <= now ? on : new Set()).add(dexOf(b.image))); });
+    data.rd.forEach(r => {
+      const id = dexOf(r.image), sh = /^Shadow /.test(r.name);
+      if (/^(5|Mega)/.test(r.tier) && over.has(id) && !on.has(id)) return;
+      const t = TIER[r.tier] || 'Incursión'; add(id, sh ? t.replace('Incursión', 'Incursión oscura') : t, 'raid', sh);
+    });
     (data.eg || []).forEach(e => add(dexOf(e.image), `Huevo ${e.eggType}${e.isAdventureSync ? ' de Sincroaventura' : ''}${e.isGiftExchange ? ' de regalo' : ''}`, 'egg'));
     (data.rs || []).forEach(t => (t.rewards || []).forEach(r => add(dexOf(r.image), 'Investigación: ' + trTask(t.text), 'research')));
     (data.ev || []).forEach(e => {
@@ -906,15 +1001,16 @@ function buildLive(data, manual) {
         const when = st <= now ? `hasta ${fdate(en)}` : `${fdate(st)} ${ftime(st)}`;
         const simple = / in (Shadow |Mega |5-star )?Raid|Spotlight Hour$/i.test(e.name);
         const rl = /Shadow/i.test(e.name) ? 'Incursión oscura' : /Mega/i.test(e.name) ? 'Megaincursión' : 'Incursión';
+        const sh = /Shadow/i.test(e.name);
         ev.mons.forEach(([id, c, lbl]) => {
-          const prev = c === 'raid' && simple && (EV.get(id) || []).find(x => x.c === 'raid' && !x.t.includes('('));
-          if (prev) prev.t += ` (${when})`; else add(id, `${c === 'raid' ? rl : lbl}${simple ? '' : ' · ' + ev.name} (${when})`, c);
+          const prev = c === 'raid' && simple && (EV.get(id) || []).find(x => x.c === 'raid' && x.sh === sh && !x.t.includes('('));
+          if (prev) prev.t += ` (${when})`; else add(id, `${c === 'raid' ? rl : lbl}${simple ? '' : ' · ' + ev.name} (${when})`, c, c === 'raid' && sh);
         });
       } else if (st <= now + 21 * 864e5 && (ev.mons.length || ev.spawns)) UPCOMING.push(ev);
     });
   }
   if (manual) {
-    manual.items.forEach(it => add(it.id, it.como, /salvaje/i.test(it.como) ? 'wild' : /incursi/i.test(it.como) ? 'raid' : /huevo/i.test(it.como) ? 'egg' : /investigaci/i.test(it.como) ? 'research' : 'special'));
+    if (new Date(manual.desde + 'T00:00') <= now) manual.items.forEach(it => add(it.id, it.como, /salvaje/i.test(it.como) ? 'wild' : /incursi/i.test(it.como) ? 'raid' : /huevo/i.test(it.como) ? 'egg' : /investigaci/i.test(it.como) ? 'research' : 'special'));
     active.unshift({ name: manual.titulo, start: new Date(manual.desde + 'T00:00'), end: new Date(manual.hasta + 'T23:59'), mons: [], spawns: true });
   }
   UPCOMING.sort((a, b) => a.start - b.start);
@@ -971,7 +1067,7 @@ $('#legBar').onclick = e => {
   if (x) { const cur = LEG_RAIDS.map(r => r.id + '@' + (r.end ? +r.end : 0)); store.set('legHide', [...new Set([...store.get('legHide', []).filter(k => cur.includes(k)), ...x.dataset.legx.split(',')])]); renderLegBar(); return; }
   const o = e.target.closest('[data-open]'); if (o) openDetail(o.dataset.open);
 };
-const evHow = s => (EV.get(s.id) || []).map(x => x.t).join(' · ');
+const evHow = s => (EV.get(s.id) || []).map(x => x.t + (x.sh ? ' · hay que purificarlo para cambiarlo' : '')).join(' · ');
 const evCat = (s, c) => !c || (EV.get(s.id) || []).some(x => x.c === c);
 const showForms = () => false;   // la Pokédex con suerte de GO no registra las formas aparte
 const formsOf = s => showForms() ? s.forms : [];
@@ -980,14 +1076,15 @@ const artOf = key => { const x = BY_KEY.get(key); return ART(x ? (x.pid || x.id)
 
 /* ================= ESTADO ================= */
 const FIELDS = ['lucky', 'luckyAt', 'extra', 'prio', 'notes', 'meet', 'year'];
-const emptyT = () => ({ lucky: {}, luckyAt: {}, extra: {}, prio: {}, notes: {}, meet: {}, year: {}, friend: null, backups: {}, backupAt: 0, pub: null, gUsed: 0, dust: 0 });
+const emptyT = () => ({ lucky: {}, luckyAt: {}, extra: {}, prio: {}, notes: {}, meet: {}, year: {}, friend: null, backups: {}, backupAt: 0, pub: null, gUsed: 0, dust: 0, rel: {} });
 const state = {
   me: null, other: null,
   data: { Dapica03: emptyT(), Rulotgar: emptyT() },
   region: (r => r === 'forms' ? 'all' : r)(store.get('region', 'all')), type: store.get('type', 'all'), sort: store.get('sort', 'num'),
   view: store.get('view', 'me'), xf: null, q: '', list: [], detail: null, evCat: null,
   tab: 'dex', compact: store.get('compact', false), theme: store.get('theme', 'dark'), hideForms: store.get('hideForms', false),
-  selecting: false, sel: new Set(), loaded: { Dapica03: false, Rulotgar: false }
+  selecting: false, sel: new Set(), loaded: { Dapica03: false, Rulotgar: false },
+  ready: { Dapica03: false, Rulotgar: false }, failed: null   // ready: ya han llegado sus datos (del móvil o del servidor)
 };
 const D = t => state.data[t];
 const L = (t, key) => !!D(t).lucky[key];
@@ -996,7 +1093,7 @@ const P = (t, key) => !!D(t).prio[key];
 const M = (t, key) => !!D(t).meet[key];
 const NOTE = (t, key) => D(t).notes[key] || '';
 const YR = (t, key) => D(t).year[key] || '';
-const OLD = (t, key) => X(t, key) > 0 && YR(t, key) && +YR(t, key) <= 2018;   // copia de 2018 o antes: suerte garantizada (si quedan de los 25)
+const OLD = (t, key) => X(t, key) > 0 && YR(t, key) !== '2019' && parseInt(YR(t, key), 10) <= oldRule().year;   // copia con suerte garantizada (si quedan intercambios garantizados)
 /* 🧬 Si tiene con suerte una preevolución, evolucionándola consigue esta con suerte */
 function evoFrom(t, s) {
   if (L(t, s.key)) return null;
@@ -1028,6 +1125,10 @@ function tradeCost(ids) {
 }
 
 /* ================= FIREBASE ================= */
+if (typeof firebase === 'undefined') {
+  $('#pub').innerHTML = '<div class="empty">📡 No se ha podido abrir la app. Comprueba tu conexión y vuelve a abrirla.</div>'; $('#pub').classList.remove('hidden');
+  throw new Error('Firebase no se ha cargado');
+}
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
@@ -1037,11 +1138,21 @@ const docRef = t => db.collection('pokedex').doc(t);
 let unsubs = [];
 
 /* Escritura genérica: changes = { campo: { clave: valor | null } }  (null = borrar) */
+/* Hasta que no llegan mis datos no se guarda nada: se escribiría encima de lo que hay */
+function canWrite() {
+  if (state.me && state.ready[state.me]) return true;
+  toast('Espera un momento: aún se están cargando tus datos'); return false;
+}
 function write(changes, extraTop = {}) {
+  if (!canWrite()) return;
+  // Un campo vacío ({}) borraría en Firebase el campo entero: se quita
+  changes = Object.fromEntries(Object.entries(changes).filter(([, ch]) => Object.keys(ch).length));
+  if (!Object.keys(changes).length && !Object.keys(extraTop).length) return;
   const me = state.me, payload = { ...extraTop, updatedAt: FV.serverTimestamp() };
   for (const [field, ch] of Object.entries(changes)) {
     payload[field] = {};
     for (const [k, v] of Object.entries(ch)) {
+      if (undoLog) { const id = field + '|' + k; if (!undoLog.has(id)) undoLog.set(id, { field, k, before: D(me)[field][k] }); undoLog.get(id).after = v || undefined; }
       if (v === null || v === false || v === '' || v === 0) delete D(me)[field][k]; else D(me)[field][k] = v;
       payload[field][k] = (v === null || v === false || v === '' || v === 0) ? FV.delete() : v;
     }
@@ -1052,19 +1163,19 @@ function write(changes, extraTop = {}) {
 }
 
 /* ---------- ↩️ Deshacer ---------- */
-const UNDO_FIELDS = ['lucky', 'luckyAt', 'extra', 'prio', 'notes', 'meet', 'year'];
-let undoNote = '';
+/* Se apunta solo lo que cambia la acción. Al deshacer no se toca nada más, ni lo que se haya vuelto a cambiar después. */
+let undoNote = '', undoLog = null;
 function undoable(msg, fn) {
-  const before = JSON.parse(JSON.stringify(Object.fromEntries(UNDO_FIELDS.map(f => [f, D(state.me)[f]]))));
-  undoNote = ''; fn(); msg += undoNote; undoNote = '';
+  if (!canWrite()) return;
+  const log = undoLog = new Map(); undoNote = '';
+  try { fn(); } finally { undoLog = null; }
+  msg += undoNote; undoNote = '';
   toastAction(msg, 'Deshacer', () => {
     const ch = {};
-    UNDO_FIELDS.forEach(f => {
-      const now = D(state.me)[f], keys = new Set([...Object.keys(before[f]), ...Object.keys(now)]);
-      keys.forEach(k => { if (JSON.stringify(before[f][k]) !== JSON.stringify(now[k])) (ch[f] = ch[f] || {})[k] = before[f][k] ?? null; });
+    log.forEach(({ field, k, before, after }) => {
+      if (JSON.stringify(D(state.me)[field][k]) === JSON.stringify(after)) (ch[field] = ch[field] || {})[k] = before ?? null;
     });
-    if (Object.keys(ch).length) write(ch);
-    toast('↩️ Deshecho');
+    write(ch); toast('↩️ Deshecho');
   });
 }
 
@@ -1074,11 +1185,13 @@ function snapshotData() {
   return { at: Date.now(), lucky: Object.keys(d.lucky).join(','), extra: d.extra, prio: d.prio, notes: d.notes, meet: d.meet, year: d.year };
 }
 function makeBackup(manual) {
+  if (!canWrite()) return;
   const d = D(state.me), key = 'b' + new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const keys = Object.keys(d.backups).filter(k => k !== key).sort().reverse();
   const backups = { [key]: snapshotData() };
   keys.slice(3).forEach(k => backups[k] = FV.delete());
-  docRef(state.me).set({ backups, backupAt: Date.now() }, { merge: true })
+  // mergeFields sustituye la copia del día entera (merge la mezclaría con la anterior)
+  docRef(state.me).set({ backups, backupAt: Date.now() }, { mergeFields: ['backupAt', ...Object.keys(backups).map(k => 'backups.' + k)] })
     .then(() => manual && toast('💾 Copia guardada')).catch(e => toast('⚠️ ' + (e.code || e.message)));
 }
 function weeklyBackup() {
@@ -1094,23 +1207,38 @@ function restoreBackup(key) {
     const now = D(state.me)[f]; ch[f] = {};
     new Set([...Object.keys(map), ...Object.keys(now)]).forEach(k => { if (JSON.stringify(map[k]) !== JSON.stringify(now[k])) ch[f][k] = map[k] ?? null; });
   });
-  write(ch); toast('✅ Copia restaurada');
+  ch.luckyAt = {}; Object.entries(ch.lucky).forEach(([k, v]) => { if (!v && D(state.me).luckyAt[k]) ch.luckyAt[k] = null; });
+  write(ch);
 }
 
 /* ---------- 🔗 Enlace público (solo lectura) para pedir intercambios por WhatsApp/Telegram ---------- */
 const pubRef = t => db.collection('publico').doc(t);
 let pubT = null;
 function schedulePublish() { clearTimeout(pubT); pubT = setTimeout(publishNow, 2500); }
+/* Al abrir: si el enlace público se quedó atrás (se cerró la app antes de publicar), se pone al día */
+async function checkPublic() {
+  const me = state.me; if (!D(me).pub?.on) return;
+  try {
+    const p = (await pubRef(me).get()).data() || {}, n = pubData(me);
+    const flat = o => JSON.stringify(Object.entries(o || {}).sort());
+    if (!p.on || p.faltan !== n.faltan || flat(p.cambio) !== flat(n.cambio)) publishNow();
+  } catch {}
+}
+function pubData(me) {
+  const cambio = {}; SPECIES.forEach(s => { if (X(me, s.key)) cambio[s.id] = X(me, s.key); });
+  return { faltan: SPECIES.filter(s => !L(me, s.key)).map(s => s.id).join(','), cambio };
+}
 function publishNow() {
-  const me = state.me; if (!me || !SPECIES.length) return;
+  clearTimeout(pubT); pubT = null;
+  const me = state.me; if (!me || !SPECIES.length || !state.ready[me]) return;
   const cfg = D(me).pub;
   if (!cfg || !cfg.on) return;
-  const faltan = SPECIES.filter(s => !L(me, s.key)).map(s => s.id).join(',');
-  const cambio = {}; SPECIES.forEach(s => { if (X(me, s.key)) cambio[s.id] = X(me, s.key); });
+  const { faltan, cambio } = pubData(me);
   pubRef(me).set({ on: true, name: me, faltan, cambio, wa: cfg.wa || '', tg: cfg.tg || '', updatedAt: FV.serverTimestamp() })
     .catch(e => { console.error(e); toast('⚠️ Enlace público: ' + (e.code === 'permission-denied' ? 'faltan permisos en Firebase' : e.message), 4000); });
 }
 function setPublic(cfg) {
+  if (!canWrite()) return;
   docRef(state.me).set({ pub: cfg }, { merge: true });
   D(state.me).pub = cfg;
   if (cfg.on) publishNow(); else pubRef(state.me).set({ on: false, name: state.me, faltan: '', cambio: {} }).catch(() => {});
@@ -1127,6 +1255,7 @@ function setLucky(map, stamp = true) {
   const now = Date.now(), me = state.me, ot = state.other;
   let gone = 0;
   for (const [k, v] of Object.entries(map)) {
+    if (!!v === L(me, k)) continue;   // ya estaba así: no cambia la fecha ni sale como novedad
     ch.lucky[k] = v ? true : null;
     ch.luckyAt[k] = v && stamp ? now : null;
     if (v && M(me, k)) ch.meet[k] = null;
@@ -1147,17 +1276,21 @@ function subscribe() {
     unsubs.push(docRef(t).onSnapshot({ includeMetadataChanges: true }, snap => {
       const d = snap.data() || {}, x = emptyT();
       for (const f of FIELDS) if (d[f] && typeof d[f] === 'object') for (const [k, v] of Object.entries(d[f])) if (v) x[f][k] = v;
-      x.friend = d.friend || null; x.backups = d.backups || {}; x.backupAt = d.backupAt || 0; x.pub = d.pub || null; x.gUsed = d.gUsed || 0; x.dust = d.dust || 0;
+      x.friend = d.friend || null; x.backups = d.backups || {}; x.backupAt = d.backupAt || 0; x.pub = d.pub || null; x.gUsed = d.gUsed || 0; x.dust = d.dust || 0; x.rel = d.rel && typeof d.rel === 'object' ? d.rel : {};
       state.data[t] = x;
       if (!snap.metadata.fromCache) state.loaded[t] = true;
+      if (snap.exists || !snap.metadata.fromCache) state.ready[t] = true;
+      if (addReleased(Object.keys(x.rel))) applyLive();
+      if (t === state.me) shareReleased();
       if (!checked && t === state.me && !snap.metadata.fromCache && SPECIES.length) {
         checked = true;
         applyVideoImport(d);
         setTimeout(() => checkAchievements(true), 800);
         setTimeout(weeklyBackup, 2500);
+        setTimeout(checkPublic, 3500);
       }
       scheduleRender();
-    }, err => { console.error(err); toast('⚠️ Error de sincronización: ' + (err.code || err.message), 4000); }));
+    }, err => { console.error(err); if (t === state.me) state.failed = err.code || err.message; else state.ready[t] = true; scheduleRender(); toast('⚠️ Error de sincronización: ' + (err.code || err.message), 4000); }));
   });
 }
 
@@ -1177,11 +1310,21 @@ $('#btnLogin').onclick = async () => {
   $('#loginErr').classList.add('hidden');
   try { await auth.signInWithPopup(provider); }
   catch (e) {
-    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) return auth.signInWithRedirect(provider);
+    if (e.code === 'auth/cancelled-popup-request') return;
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(e.code)) return loginBlocked(provider);
     if (e.code !== 'auth/popup-closed-by-user') showLoginErr(e);
   }
 };
-auth.getRedirectResult().catch(showLoginErr);
+/* Ventana de Google bloqueada: se explica cómo permitirla. La redirección queda como segunda opción porque muchos navegadores ya no la dejan terminar. */
+const LOGIN_HELP = 'Tu navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes para esta página y vuelve a pulsar «Entrar con Google».';
+function loginBlocked(provider) {
+  const el = $('#loginErr'); el.innerHTML = `${esc(LOGIN_HELP)}<br><button class="btn" id="btnRedir" style="margin-top:8px">Probar sin ventana</button>`; el.classList.remove('hidden');
+  $('#btnRedir').onclick = () => { try { sessionStorage.setItem('pdxl_redir', '1'); } catch {} auth.signInWithRedirect(provider).catch(showLoginErr); };
+}
+auth.getRedirectResult().then(r => {
+  let tried = false; try { tried = sessionStorage.getItem('pdxl_redir') === '1'; sessionStorage.removeItem('pdxl_redir'); } catch {}
+  if (tried && !r?.user && !auth.currentUser) { const el = $('#loginErr'); el.textContent = 'No se ha podido entrar sin ventana. ' + LOGIN_HELP; el.classList.remove('hidden'); }
+}).catch(showLoginErr);
 function showLoginErr(e) { const el = $('#loginErr'); el.textContent = 'No se pudo iniciar sesión: ' + (e.code || e.message); el.classList.remove('hidden'); }
 
 auth.onAuthStateChanged(async user => {
@@ -1248,11 +1391,12 @@ function filtered() {
   const q = norm(state.q.trim()).replace(/^#/, '');
   const qNum = /^\d+$/.test(q) ? String(parseInt(q, 10)) : null;
   const qExact = qNum && (/^\s*#/.test(state.q) || /^0/.test(q));
+  const qs = squash(q) || q;
   const type = state.type === 'all' ? null : +state.type;
   const miss = state.region === 'forms' ? missing : (state.xf === 'extra' || state.xf === 'oextra') ? (t, s) => wants(t, s) : missingBase;
   const out = SPECIES.filter(s => {
     if (!inRegion(s)) return false;
-    if (q) { if (qNum) { if (qExact ? s.key !== qNum : !s.key.startsWith(qNum)) return false; } else if (!s.n.includes(q)) return false; }
+    if (q) { if (qNum) { if (qExact ? s.key !== qNum : !s.key.startsWith(qNum)) return false; } else if (!s.n.includes(qs)) return false; }
     if (type !== null && !s.types.includes(type)) return false;
     if (state.xf === 'sobran') return X(me, s.key) > 0 && !wants(ot, s);
     if (state.view === 'me' && !miss(me, s)) return false;
@@ -1318,11 +1462,17 @@ function cardHTML(s) {
   </div>`;
 }
 
+const dataShown = () => state.ready.Dapica03 && state.ready.Rulotgar;
 let renderQueued = false;
 function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
 
 function render() {
   if (!state.me || !SPECIES.length) return;
+  if (!dataShown()) {
+    $('#loading').innerHTML = state.failed ? `⚠️ No se pudieron cargar tus datos (${esc(state.failed)}). Recarga la página.`
+      : navigator.onLine ? '<div class="spin"></div>Cargando vuestros datos…' : '📡 Sin conexión. Conéctate una vez para cargar vuestros datos en este móvil.';
+    return;
+  }
   $('#loading').classList.add('hidden');
   updateHeader(); updateMeetDot();
   if (state.tab === 'dex') renderDex();
@@ -1353,9 +1503,11 @@ $('#sobranBar').onclick = e => {
   undoable(`🗑️ Borradas tus copias de ${list.length === 1 ? list[0].name : list.length + ' Pokémon'}`, () => write(ch));
 };
 function renderDex() {
+  if (!dataShown()) return;
   const list = state.list = filtered();
   $('#grid').innerHTML = list.map(cardHTML).join('');
   $('#empty').classList.toggle('hidden', list.length > 0);
+  $('#empty').textContent = state.q.trim() ? '🔍 Ningún Pokémon coincide con la búsqueda y estos filtros.' : '🎉 ¡Nada pendiente con estos filtros!';
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   document.querySelectorAll('#extraChips .chip').forEach(b => b.classList.toggle('on', b.dataset.x === state.xf));
   $('#sumCount').textContent = list.length;
@@ -1423,9 +1575,12 @@ function updateHeader() {
 
 /* ---------- Clic en la rejilla (y pulsación larga para seleccionar) ---------- */
 let lpT = null, lpFired = false, lpX = 0, lpY = 0;
+/* Tras una pulsación larga, el «clic» de soltar el dedo no cuenta, caiga donde caiga (p. ej. en la barra que acaba de salir) */
+document.addEventListener('pointerdown', () => { lpFired = false; }, true);
+document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.preventDefault(); e.stopPropagation(); } }, true);
 $('#grid').addEventListener('pointerdown', e => {
   const card = e.target.closest('.card'); if (!card || state.selecting) return;
-  lpFired = false; lpX = e.clientX; lpY = e.clientY;
+  lpX = e.clientX; lpY = e.clientY;
   lpT = setTimeout(() => { lpFired = true; setSelecting(true); toggleSel(card.dataset.k); vib(); }, 520);
 });
 ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach(ev => $('#grid').addEventListener(ev, e => {
@@ -1433,7 +1588,6 @@ $('#grid').addEventListener('pointerdown', e => {
   clearTimeout(lpT);
 }));
 $('#grid').addEventListener('click', e => {
-  if (lpFired) { lpFired = false; return; }
   const card = e.target.closest('.card'); if (!card) return;
   const k = card.dataset.k;
   if (state.selecting) { toggleSel(k); return; }
@@ -1448,6 +1602,7 @@ function setSelecting(on) {
   state.selecting = on; if (!on) state.sel.clear();
   $('#selbar').classList.toggle('hidden', !on);
   updateSelTxt(); if (state.tab === 'dex') renderDex();
+  if (!on) retryUpdate();
 }
 function toggleSel(k) {
   state.sel.has(k) ? state.sel.delete(k) : state.sel.add(k);
@@ -1470,8 +1625,8 @@ $('#selbar').onclick = e => {
     return openShare(items, allCopies ? `🔁 Tengo para cambiar (${me})` : `📋 Selección de ${me}`, me);
   }
   const m = {};
-  if (act === 'lucky') { keys.forEach(k => m[k] = true); undoable(`🍀 ${keys.length} marcados`, () => setLucky(m)); }
-  if (act === 'unlucky') { keys.forEach(k => m[k] = false); undoable(`Quitada la suerte a ${keys.length}`, () => setLucky(m)); }
+  if (act === 'lucky') { const nw = keys.filter(k => !L(state.me, k)); if (!nw.length) return toast('Ya los tenías todos con suerte'); nw.forEach(k => m[k] = true); undoable(`🍀 ${nw.length} marcado${nw.length === 1 ? '' : 's'}`, () => setLucky(m)); }
+  if (act === 'unlucky') { const had = keys.filter(k => L(state.me, k)); if (!had.length) return toast('Ninguno estaba con suerte'); had.forEach(k => m[k] = false); undoable(`Quitada la suerte a ${had.length}`, () => setLucky(m)); }
   if (act === 'prio') { const all = keys.every(k => P(state.me, k)); keys.forEach(k => m[k] = !all); undoable(all ? 'Prioridad quitada' : `⭐ ${keys.length} con prioridad`, () => write({ prio: m })); }
   if (act === 'meet') { const ok = keys.filter(k => !L(state.me, k)); ok.forEach(k => m[k] = true); undoable(`🤝 ${ok.length} añadidos a la quedada`, () => write({ meet: m })); }
   setSelecting(false);
@@ -1604,6 +1759,7 @@ function closeDlg(fromPop) {
   $('#dlg').classList.add('hidden'); $('#dlg').innerHTML = '';
   document.body.style.overflow = '';
   if (!fromPop && history.state?.dlg) history.back();
+  retryUpdate();
 }
 window.addEventListener('popstate', () => closeDlg(true));
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' || e.target.closest('[data-close]')) closeDlg(); });
@@ -1627,7 +1783,9 @@ function stepDetail(dir) {
   i = i < 0 ? 0 : (i + dir + Ls.length) % Ls.length;
   state.detail = Ls[i].key; renderDetail(true); $('#sheet .sh-body')?.scrollTo(0, 0);
 }
+let noteT = null;
 function saveNoteIfAny() {
+  clearTimeout(noteT);
   const ta = document.querySelector('#myNote'); if (!ta) return;
   const k = ta.dataset.key, v = ta.value.trim();
   if (v !== NOTE(state.me, k)) write({ notes: { [k]: v || null } });
@@ -1691,10 +1849,10 @@ function renderDetail(force) {
       </div>
       ${P(ot, k) ? `<p class="tip">⭐ ${ot} también lo tiene como prioridad.</p>` : ''}
       ${evoFrom(me, s) ? `<div class="evo-tip">🧬 Tienes <b>${esc(evoFrom(me, s).name)}</b> con suerte: si lo evolucionas, este sale con suerte sin intercambiar.</div>` : ''}
-      <div class="stepper"><div class="l">🔁 Copias que tengo para cambiar<small>${ot} tiene: ${X(ot, k)}${YR(ot, k) ? ` (de ${YR(ot, k)})` : ''}</small></div>
+      <div class="stepper"><div class="l">🔁 Copias que tengo para cambiar<small>${ot} tiene: ${X(ot, k)}${YR(ot, k) ? ` (de ${yrLabel(YR(ot, k))})` : ''}</small></div>
         <div class="c"><button data-ex="-1">−</button><b>${X(me, k)}</b><button data-ex="1">+</button></div></div>
-      ${X(me, k) ? `<div class="stepper"><div class="l">🕰️ Año de mi copia más antigua<small class="old-tip">${OLD(me, k) ? '🍀 De 2018 o antes: suerte garantizada si te quedan intercambios garantizados (máx. 25)' : 'Cuanto más antigua, más probabilidad de suerte'}</small></div>
-        <select class="yrsel" id="yrSel">${YEARS.map(([v, l]) => `<option value="${v}" ${YR(me, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+      ${X(me, k) ? `<div class="stepper"><div class="l">🕰️ Año de mi copia más antigua<small class="old-tip">${OLD(me, k) ? `🍀 De ${oldRule().year} o antes: suerte garantizada si te quedan intercambios garantizados (máx. ${oldRule().max})` : 'Cuanto más antigua, más probabilidad de suerte'}</small></div>
+        <select class="yrsel" id="yrSel">${(YR(me, k) === '2019' ? [...YEARS, YEAR_OLD] : YEARS).map(([v, l]) => `<option value="${v}" ${YR(me, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
       <div><p class="sec-t">📝 Mi nota</p>
         <textarea class="note" id="myNote" data-key="${k}" placeholder="Ej.: tengo uno de 2017, pedírselo a ${ot}…">${esc(NOTE(me, k))}</textarea>
         ${onote ? `<div class="note-o"><b>${ot}:</b> ${esc(onote)}</div>` : ''}</div>
@@ -1703,6 +1861,7 @@ function renderDetail(force) {
     </div>`;
   el.querySelector('.sh-body').scrollTop = prev;
   $('#myNote').addEventListener('blur', saveNoteIfAny);
+  $('#myNote').addEventListener('input', () => { clearTimeout(noteT); noteT = setTimeout(saveNoteIfAny, 1500); });
   $('#yrSel') && ($('#yrSel').onchange = e => write({ year: { [k]: e.target.value || null } }));
 }
 
@@ -1731,6 +1890,10 @@ function updateMeetDot() {
   const n = news().length;
   const dot = $('#meetDot'); dot.textContent = n > 99 ? '99+' : n; dot.classList.toggle('hidden', !n);
 }
+/* Al salir de la app no se pierde nada: se guarda la nota a medias y se publica lo pendiente del enlace */
+function flushAll() { saveNoteIfAny(); if (pubT) publishNow(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
+addEventListener('pagehide', flushAll);
 /* Lista para la próxima quedada: lo que cada uno quiere conseguir; desaparece solo cuando se consigue con suerte */
 function meetList() {
   const out = [];
@@ -1937,7 +2100,8 @@ function renderMeet() {
     ${upcomingSection()}`;
   $('#seenBtn') && ($('#seenBtn').onclick = () => {
     // Lo que el otro ya tiene con suerte: tus copias de ese Pokémon ya no sirven y se borran (con Deshacer)
-    const del = nw.filter(k => X(me, k) > 0);
+    // (salvo las que aún le sirven para evolucionar, p. ej. Charcadet si le falta Armarouge)
+    const del = nw.filter(k => X(me, k) > 0 && !wants(ot, BY_KEY.get(k)));
     store.set('seen_' + me, Date.now()); newsAll = false;
     if (del.length) {
       const ch = { extra: {}, year: {} };
@@ -2000,7 +2164,7 @@ function checkAchievements(silent) {
   if (fresh.length) {
     store.set(key, [...new Set([...seen, ...done])]);
     const all = achievements(state.me), ns = fresh.map(id => all.find(x => x.id === id)).filter(Boolean).map(a => `${a.e} ${a.name}`);
-    if (!silent && ns.length) { confetti(); toast(ns.length === 1 ? `🏅 ¡Nuevo logro: ${ns[0]}!` : `🏅 ¡Nuevos logros: ${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}!`, 4500); }
+    if (!silent && ns.length) { confetti(); toastAfterUndo(ns.length === 1 ? `🏅 ¡Nuevo logro: ${ns[0]}!` : `🏅 ¡Nuevos logros: ${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}!`, 4500); }
   }
 }
 function renderAch() {
@@ -2025,7 +2189,7 @@ function confetti() {
 }
 
 /* ---------- Por regiones ---------- */
-$('#btnCompare').onclick = () => { openDlg('compare', '<div class="sheet" id="cmp"></div>'); renderCompare(); };
+$('#btnCompare').onclick = () => { if (!dataShown()) return; openDlg('compare', '<div class="sheet" id="cmp"></div>'); renderCompare(); };
 function renderCompare() {
   const el = $('#cmp'); if (!el) return;
   const cnt = (t, pool) => pool.filter(x => L(t, x.key)).length;
@@ -2123,20 +2287,28 @@ $('#btnSettings').onclick = () => {
         const src = nonEmpty(data.lucky) || (data.version === 2 ? data.caught : null) || (data.version ? {} : data);
         const ch = {}; Object.entries(src || {}).forEach(([k, v]) => { const kk = OLD[k] || k; if (v && BY_KEY.has(kk)) ch[kk] = true; });
         const n = Object.keys(ch).length;
-        if (!n) return toast('El archivo no tiene Pokémon con suerte');
-        if (!confirm(`Se añadirán ${n} Pokémon con suerte. ¿Continuar?`)) return;
+        const extra = {};
+        if (data.version === 4) for (const f of ['extra', 'prio', 'notes', 'meet', 'year']) {
+          const m = Object.fromEntries(Object.entries(nonEmpty(data[f]) || {}).filter(([k, v]) => BY_KEY.has(k) && v)); if (nonEmpty(m)) extra[f] = m;
+        }
+        const nx = new Set(Object.values(extra).flatMap(m => Object.keys(m))).size;
+        if (!n && !nx) return toast('El archivo no tiene datos que importar');
+        if (!canWrite()) return;
+        if (data.trainer && data.trainer !== state.me && !confirm(`⚠️ Este archivo es de ${data.trainer}, no tuyo. Si sigues, sus datos se añadirán a tu Pokédex (${state.me}). ¿Seguro?`)) return;
+        if (!confirm(`Se añadirán ${n} Pokémon con suerte${nx ? ` y las copias, notas o prioridades de ${nx}` : ''}. ¿Continuar?`)) return;
         setLucky(ch, false);
-        if (data.version === 4) { const extra = {}; for (const f of ['extra', 'prio', 'notes', 'meet']) if (nonEmpty(data[f])) extra[f] = data[f]; if (Object.keys(extra).length) write(extra); }
+        write(extra);
         closeDlg(); toast('✅ Importado');
       } catch { toast('⚠️ El archivo no es válido'); }
     };
     r.readAsText(file);
   };
   $('#btnReset').onclick = () => {
+    if (!canWrite()) return;
     if (!confirm(`¿Borrar TODOS los Pokémon con suerte de ${state.me}? No se puede deshacer.`)) return;
     D(state.me).lucky = {}; D(state.me).luckyAt = {};
     docRef(state.me).set({ lucky: FV.delete(), luckyAt: FV.delete(), updatedAt: FV.serverTimestamp() }, { merge: true }).catch(e => toast('⚠️ ' + (e.code || e.message)));
-    closeDlg(); render(); toast('Borrado');
+    schedulePublish(); closeDlg(); render(); toast('Borrado');
   };
 };
 
@@ -2146,12 +2318,15 @@ addEventListener('online', setOnline); addEventListener('offline', setOnline); s
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => state.theme === 'auto' && applyBodyClasses());
 /* 🆕 Actualización automática: la versión nueva se instala sola y se avisa al abrirla */
 let swReg = null, updPending = false;
-const busy = () => { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.type !== 'checkbox'; };
-function applyUpdate() {
-  if (busy() && document.visibilityState === 'visible') { updPending = true; return; }   // no recargar mientras escribe
-  updPending = false; location.reload();
+const busy = () => { if (currentDlg || state.selecting) return true; const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.type !== 'checkbox'; };
+async function applyUpdate() {
+  if (busy() && document.visibilityState === 'visible') { updPending = true; return; }   // no recargar mientras escribe, selecciona o tiene una ficha abierta
+  updPending = false; flushAll();
+  await Promise.race([db.waitForPendingWrites().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);   // que dé tiempo a guardar
+  location.reload();
 }
-document.addEventListener('focusout', () => updPending && setTimeout(() => updPending && !busy() && applyUpdate(), 300));
+function retryUpdate() { if (updPending) setTimeout(() => updPending && !busy() && applyUpdate(), 300); }
+document.addEventListener('focusout', retryUpdate);
 async function checkUpdate(manual) {
   if (!swReg) { if (manual) toast('Las actualizaciones solo funcionan en la web publicada'); return; }
   try { await swReg.update(); } catch {}
@@ -2195,7 +2370,9 @@ const pubState = { tab: 'faltan', q: '', region: 'all', sel: new Set(), data: nu
 function startPublic() {
   $('#login').classList.add('hidden'); $('#app').classList.add('hidden'); $('#pub').classList.remove('hidden');
   $('#pub').innerHTML = '<div class="loading"><div class="spin"></div>Cargando…</div>';
-  pubRef(PUBLIC).onSnapshot(snap => { pubState.data = snap.exists ? snap.data() : null; renderPublic(); },
+  pubRef(PUBLIC).onSnapshot(snap => { pubState.data = snap.exists ? snap.data() : null;
+    const d = pubState.data; if (d && addReleased([...String(d.faltan || '').split(','), ...Object.keys(d.cambio || {})])) applyLive();
+    renderPublic(); },
     () => { $('#pub').innerHTML = '<div class="empty">No se pudo cargar esta Pokédex.</div>'; });
 }
 function renderPublic() {
@@ -2204,7 +2381,7 @@ function renderPublic() {
   const faltan = new Set((d.faltan || '').split(',').filter(Boolean).map(Number)), cambio = d.cambio || {};
   const q = norm(pubState.q.trim()).replace(/^#/, ''), qNum = /^\d+$/.test(q) ? String(parseInt(q, 10)) : null;
   const list = SPECIES.filter(s => (pubState.tab === 'faltan' ? faltan.has(s.id) : cambio[s.id]) && (pubState.region === 'all' || s.region === pubState.region)
-    && (!q || (qNum ? s.key.startsWith(qNum) : s.n.includes(q))));
+    && (!q || (qNum ? s.key.startsWith(qNum) : s.n.includes(squash(q) || q))));
   const nSel = pubState.sel.size;
   root.innerHTML = `
     <header><div class="hrow"><div class="me"><div class="avatar">${esc(d.name[0])}</div><div class="me-txt"><div class="me-name">Pokédex con suerte de ${esc(d.name)}</div>
@@ -2244,7 +2421,7 @@ function renderPublic() {
 applyBodyClasses();
 buildControls();
 const dataReady = loadData();
-if (PUBLIC) dataReady.then(startPublic);
+if (PUBLIC) dataReady.then(startPublic).catch(() => { $('#pub').innerHTML = '<div class="empty">⚠️ No se pudo cargar esta Pokédex. Comprueba tu conexión y recarga.</div>'; $('#pub').classList.remove('hidden'); });
 dataReady.then(() => scheduleRender()).catch(err => { console.error(err); $('#loading').innerHTML = '⚠️ No se pudieron cargar los datos. Comprueba tu conexión y recarga.'; });
 </script>
 </body>

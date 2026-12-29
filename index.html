@@ -629,7 +629,7 @@ body.light .qi button.c1{color:#5b21b6}
 <script>
 'use strict';
 const APP_VERSION = '4.9.5';
-const APP_NEWS = 'Shedinja ya no sale como evolución de Nincada, porque en Pokémon GO no evoluciona de él. Si te falta, ahora aparece en los intercambios.';
+const APP_NEWS = 'Shedinja, Wyrdeer y Kleavor ya no salen como evoluciones, porque en Pokémon GO no se consiguen evolucionando. Si te faltan, ahora aparecen en los intercambios.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -661,9 +661,9 @@ const UNRELEASED = [
   990, 991, 992, 993, 994, 995, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008,
   1009, 1010, 1014, 1015, 1016, 1017, 1018, 1020, 1021, 1022, 1023, 1024, 1025
 ];
-/* En los juegos evolucionan, pero en GO no: Shedinja no sale evolucionando a Nincada.
-   Van sueltos, sin familia evolutiva ni pista 🧬 */
-const NO_EVO_GO = new Set([292]);
+/* En los juegos salen de una evolución, pero en GO no: Shedinja (de Nincada), Wyrdeer (de Stantler) y Kleavor (de Scyther).
+   Van sueltos, sin familia evolutiva ni pista 🧬. Si GO añade alguna de estas evoluciones, se quita de aquí */
+const NO_EVO_GO = new Set([292, 899, 900]);
 const HIDDEN = new Set([...UNTRADEABLE, ...UNRELEASED]);
 /* Estrenos anunciados que Leek Duck no recoge: se muestran solos desde esa fecha (hora local) */
 const DEBUTS = [[746, '2027-01-19T10:00']];   // Wishiwashi: encuentros de Juego en equipo del evento «De pesca»

@@ -628,8 +628,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.4';
-const APP_NEWS = 'Si un Pokémon acaba de salir en GO y no aparece, búscalo y pulsa «Ya ha salido en GO». Además, nivel de amistad en Eventos y 12 arreglos.';
+const APP_VERSION = '4.9.5';
+const APP_NEWS = 'Shedinja ya no sale como evolución de Nincada, porque en Pokémon GO no evoluciona de él. Si te falta, ahora aparece en los intercambios.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -661,6 +661,9 @@ const UNRELEASED = [
   990, 991, 992, 993, 994, 995, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008,
   1009, 1010, 1014, 1015, 1016, 1017, 1018, 1020, 1021, 1022, 1023, 1024, 1025
 ];
+/* En los juegos evolucionan, pero en GO no: Shedinja no sale evolucionando a Nincada.
+   Van sueltos, sin familia evolutiva ni pista 🧬 */
+const NO_EVO_GO = new Set([292]);
 const HIDDEN = new Set([...UNTRADEABLE, ...UNRELEASED]);
 /* Estrenos anunciados que Leek Duck no recoge: se muestran solos desde esa fecha (hora local) */
 const DEBUTS = [[746, '2027-01-19T10:00']];   // Wishiwashi: encuentros de Juego en equipo del evento «De pesca»
@@ -789,7 +792,7 @@ async function loadData() {
   const r = await fetch('pokedex-data.json?v=' + DATA_VERSION);
   if (!r.ok) throw new Error('No se pudieron cargar los datos');
   RAW = await r.json();
-  RAW.P.forEach(p => FROM.set(p[0], p[5]));
+  RAW.P.forEach(p => { if (NO_EVO_GO.has(p[0])) { p[4] = -p[0]; p[5] = 0; } FROM.set(p[0], p[5]); });
   LIVE.data = cachedLive();   // los últimos eventos guardados; los nuevos llegan por detrás, sin hacer esperar
   applyLive();
   refreshLive();

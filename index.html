@@ -622,8 +622,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.2';
-const APP_NEWS = 'Arreglados 19 fallos: restaurar copias y «Deshacer» ya no borran datos, la app abre aunque fallen los eventos y la suerte garantizada llega hasta 2021.';
+const APP_VERSION = '4.9.3';
+const APP_NEWS = 'Eternatus ya no aparece: no se puede intercambiar, así que tampoco puede salir con suerte.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -641,7 +641,7 @@ const OTHER = { Dapica03: 'Rulotgar', Rulotgar: 'Dapica03' };
 
 /* Pokémon que NO se pueden intercambiar en GO (no aparecen en la Pokédex con suerte del juego).
    Meltan y Melmetal sí pueden salir con suerte, por eso no están aquí. */
-const UNTRADEABLE = [151, 251, 385, 386, 489, 490, 491, 492, 493, 494, 647, 648, 649, 718, 719, 720, 721, 801, 802, 807, 893, 1025];
+const UNTRADEABLE = [151, 251, 385, 386, 489, 490, 491, 492, 493, 494, 647, 648, 649, 718, 719, 720, 721, 801, 802, 807, 890, 893, 1025];
 
 /* Pokémon que todavía NO han salido en Pokémon GO (lista a 06-12-2026).
    Ya no hace falta tocarla: en cuanto uno aparece en incursiones, huevos, investigación
@@ -2207,7 +2207,7 @@ function renderCompare() {
     <div class="sh-body">
       <div class="box"><p class="muted">Faltan a los dos: <b style="color:var(--tx)">${both}</b>. Intercambiarlos entre vosotros os da a ambos la oportunidad de que salgan con suerte.</p></div>
       <div class="reg">${rows}</div>
-      <p class="muted" style="font-size:11px">Igual que en el juego, no se incluyen los que no se pueden intercambiar (Mew, Celebi, Zygarde…), ni los ${UNRELEASED.filter(id => HIDDEN.has(id) && !UNTRADEABLE.includes(id)).length} que aún no han salido en Pokémon GO.</p>
+      <p class="muted" style="font-size:11px">Igual que en el juego, no se incluyen los que no se pueden intercambiar (Mew, Celebi, Zygarde, Eternatus…), ni los ${UNRELEASED.filter(id => HIDDEN.has(id) && !UNTRADEABLE.includes(id)).length} que aún no han salido en Pokémon GO.</p>
     </div>`;
 }
 

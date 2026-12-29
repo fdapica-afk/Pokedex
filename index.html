@@ -437,6 +437,12 @@ body.light .evbtn{color:#c2410c}
 .upd .t{flex:1;min-width:0;font-size:14px;line-height:1.3}
 .upd .t small{display:block;color:var(--tx3);font-size:12px}
 .upd .l{width:32px;height:32px;border-radius:10px;color:var(--tx3);font-size:16px}
+.evwarn{font-size:13px;line-height:1.4;margin:0;padding:9px 11px;border-radius:12px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.5);color:#fcd34d}
+body.light .evwarn{color:#92400e}
+#empty p{margin:14px 0 10px;color:var(--tx2)}
+#empty .btn{max-width:260px;margin:0 auto}
+.frlv .sel{flex:none;width:158px;color:var(--tx)}
+.frlv{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--tx2)}
 .evh{font-size:12px;color:var(--tx3);margin:0}
 .evg{display:flex;flex-direction:column;gap:6px}
 .evg h4{margin:4px 0 0;font-size:13px;display:flex;align-items:center;gap:6px}
@@ -622,8 +628,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.3';
-const APP_NEWS = 'Eternatus ya no aparece: no se puede intercambiar, así que tampoco puede salir con suerte.';
+const APP_VERSION = '4.9.4';
+const APP_NEWS = 'Si un Pokémon acaba de salir en GO y no aparece, búscalo y pulsa «Ya ha salido en GO». Además, nivel de amistad en Eventos y 12 arreglos.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -656,6 +662,9 @@ const UNRELEASED = [
   1009, 1010, 1014, 1015, 1016, 1017, 1018, 1020, 1021, 1022, 1023, 1024, 1025
 ];
 const HIDDEN = new Set([...UNTRADEABLE, ...UNRELEASED]);
+/* Estrenos anunciados que Leek Duck no recoge: se muestran solos desde esa fecha (hora local) */
+const DEBUTS = [[746, '2027-01-19T10:00']];   // Wishiwashi: encuentros de Juego en equipo del evento «De pesca»
+const LAST_ID = 1025;   // último de pokedex-data.json; los posteriores se piden a PokeAPI cuando salen en GO
 
 /* Legendarios y singulares (los no intercambiables ya están ocultos) */
 const LEGEND = new Set([
@@ -722,22 +731,25 @@ const FORM_LABELS = {
   'blue-plumage':'Plumaje Azul', 'yellow-plumage':'Plumaje Amarillo', 'white-plumage':'Plumaje Blanco',
   droopy:'Forma Lánguida', stretchy:'Forma Estirada', roaming:'Forma Andante'
 };
-/* Legendarios (y Meltan/Melmetal): sus intercambios son «especiales» en GO */
-const SPECIAL = new Set([144, 145, 146, 150, 243, 244, 245, 249, 250, 377, 378, 379, 380, 381, 382, 383, 384, 480, 481, 482, 483, 484, 485, 486, 487, 488,
+/* Legendarios, Ultraentes y Meltan/Melmetal: sus intercambios son «especiales» en GO */
+const SPECIAL = new Set([793, 794, 795, 796, 797, 798, 799, 803, 804, 805, 806,   // Ultraentes
+  144, 145, 146, 150, 243, 244, 245, 249, 250, 377, 378, 379, 380, 381, 382, 383, 384, 480, 481, 482, 483, 484, 485, 486, 487, 488,
   638, 639, 640, 641, 642, 643, 644, 645, 646, 716, 717, 772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 800, 808, 809, 888, 889, 890, 891, 892, 894, 895,
   896, 897, 898, 905, 1001, 1002, 1003, 1004, 1007, 1008, 1009, 1010, 1014, 1015, 1016, 1017, 1024]);
 /* Polvoestelar por intercambio según amistad: [normal ya registrado, normal no registrado, especial ya registrado, especial no registrado] */
 const FRIEND_LEVELS = { good: 'Buen amigo', great: 'Gran amigo', ultra: 'Amigo ultra', best: 'Mejor amigo' };
 const COST = { good: [100, 20000, 20000, 1000000], great: [100, 16000, 16000, 800000], ultra: [100, 1600, 1600, 80000], best: [100, 800, 800, 40000] };
 const NEXT_LEVEL = { good: 'great', great: 'ultra', ultra: 'best' };
-/* '2019' es de versiones anteriores y significaba «2019 o después»: no se sabe el año, así que no cuenta como garantizada. 2019 exacto se guarda como '2019x'. */
-const YEARS = [['', '—'], ['2016', '2016'], ['2017', '2017'], ['2018', '2018'], ['2019x', '2019'], ['2020', '2020'], ['2021', '2021'], ['2022', '2022 o después']];
-const YEAR_OLD = ['2019', '2019 o después (elige el año)'];
-const yrLabel = v => v === '2019' ? '2019 o después' : (YEARS.find(y => y[0] === v) || [v, v])[1];
+/* '2019' y '2022' son de versiones anteriores y significaban «o después»: no se sabe el año, así que no cuentan como garantizadas.
+   Los años exactos se guardan como '2019x' y '2022x'. Los siguientes se añaden solos cada año. */
+const YEAR_VAGUE = { 2019: '2019 o después', 2022: '2022 o después' };
+const YEARS = [['', '—']];
+for (let y = 2016; y <= Math.max(2026, new Date().getFullYear()); y++) YEARS.push([YEAR_VAGUE[y] ? y + 'x' : String(y), String(y)]);
+const yrLabel = v => YEAR_VAGUE[v] || (YEARS.find(y => y[0] === v) || [v, v])[1];
 /* Suerte garantizada: desde el 29-12-2026 a las 18:00 UTC son 55 intercambios con Pokémon de 2021 o antes (hasta entonces, 45 y 2020) */
 const oldRule = () => Date.now() >= Date.UTC(2026, 11, 29, 18) ? { max: 55, year: 2021 } : { max: 45, year: 2020 };
 const fmt = n => n.toLocaleString('es-ES');
-const PUBLIC = new URLSearchParams(location.search).get('ver');
+const PUBLIC = (v => v && (TRAINERS.find(t => t.toLowerCase() === v.trim().toLowerCase()) || v))(new URLSearchParams(location.search).get('ver'));
 const APP_URL = location.origin + location.pathname;
 const ART = (pid) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${pid}.png`;
 
@@ -785,7 +797,8 @@ async function loadData() {
 function buildSpecies() {
   const tps = t => [...t].map(c => parseInt(c, 36));
   BY_ID.clear(); BY_KEY.clear(); KIDS.clear(); FORMS = [];
-  SPECIES = RAW.P.filter(p => !HIDDEN.has(p[0])).map(([id, name, t, gen, chain, from]) => ({
+  fillRegions();
+  SPECIES = [...RAW.P, ...extraRows()].filter(p => !HIDDEN.has(p[0])).map(([id, name, t, gen, chain, from]) => ({
     id, key: String(id), name, n: squash(name), types: tps(t), gen, chain, from, region: regionOf(id), forms: []
   }));
   SPECIES.forEach(s => { BY_ID.set(s.id, s); BY_KEY.set(s.key, s); });
@@ -800,21 +813,51 @@ function buildSpecies() {
 }
 /* Los eventos vienen de fuera: si algo falla aquí, la Pokédex tiene que seguir funcionando */
 function applyLive() {
-  try { releaseFromLive(LIVE.data); } catch (e) { console.warn('Debuts:', e); }
+  try { releaseFromLive(LIVE.data, LIVE.manual); } catch (e) { console.warn('Debuts:', e); }
   buildSpecies();
   try { buildLive(LIVE.data, LIVE.manual); }
   catch (e) { console.warn('Eventos:', e); EV = new Map(); UPCOMING = []; LEG_RAIDS = []; EVENT = null; }
+}
+/* ---------- Pokémon posteriores al 1025: nombre, tipos y evolución salen de PokeAPI (una vez, y se guardan en el móvil) ---------- */
+const API = 'https://raw.githubusercontent.com/PokeAPI/api-data/master/data/api/v2/';
+const EXTRA = store.get('extraP', {}) || {};
+const extraRows = () => Object.values(EXTRA).filter(x => x.row && isReleased(x.row[0])).map(x => {
+  const id = x.row[0]; FROM.set(id, x.row[5]); if (x.leg) { LEGEND.add(id); SPECIAL.add(id); } return x.row;
+}).sort((a, b) => a[0] - b[0]);
+async function loadExtra(id) {
+  if (EXTRA[id]) return !!EXTRA[id].row;
+  const num = o => +((o?.url || '').match(/\/(\d+)\/$/) || [])[1] || 0;
+  const [sp, pk] = await Promise.all(['pokemon-species', 'pokemon'].map(k => getJSON(`${API}${k}/${id}/index.json`)));
+  const nm = l => sp.names?.find(n => n.language?.name === l)?.name;
+  const types = arr(pk.types).map(t => num(t.type) - 1).filter(t => t >= 0 && t < TYPES.length).map(t => t.toString(36)).join('') || '0';
+  // Los singulares no se pueden intercambiar
+  EXTRA[id] = sp.is_mythical ? { skip: true } : { row: [id, nm('es') || nm('en') || `N.º ${id}`, types, num(sp.generation) || 10, num(sp.evolution_chain) || -id, num(sp.evolves_from_species), []], leg: !!sp.is_legendary };
+  store.set('extraP', EXTRA);
+  return !!EXTRA[id].row;
+}
+async function loadExtras() {
+  const ids = releasedIds().filter(id => id > LAST_ID && !EXTRA[id]); if (!ids.length) return;
+  const ok = await Promise.all(ids.map(id => loadExtra(id).catch(() => false)));   // si PokeAPI aún no lo tiene, se reintenta otro día
+  if (ok.some(Boolean)) repaintLive();
+}
+/* La región «Nuevos» solo aparece cuando hay alguno */
+function fillRegions() {
+  if (extraRows().length && !REGIONS.some(r => r[0] === 'nuevos')) REGIONS.push(['nuevos', 'Nuevos', LAST_ID + 1, 99999, 'N']);
+  if (state.region !== 'all' && !REGIONS.some(r => r[0] === state.region)) state.region = 'all';
+  const reg = $('#fRegion'); if (reg.options.length === REGIONS.length + 1) return;
+  reg.innerHTML = `<option value="all">🌐 Todas las regiones</option>` + REGIONS.map(r => `<option value="${r[0]}">${r[1]}</option>`).join('');
+  reg.value = state.region;
 }
 let liveBusy = false, liveAt = 0;
 async function refreshLive() {
   if (liveBusy) return;
   liveBusy = true;
   try { const l = await fetchLive(); LIVE = l; if (l.ok) liveAt = Date.now(); } catch (e) { console.warn('Eventos:', e); }
-  liveBusy = false;
+  liveBusy = false; liveTried = true;
   repaintLive();
 }
 function repaintLive() {
-  applyLive(); shareReleased();
+  applyLive(); shareReleased(); loadExtras();
   if (!PUBLIC) return scheduleRender();
   if (pubState.data && document.activeElement?.id !== 'pq') renderPublic();
 }
@@ -832,6 +875,16 @@ const SD = 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/';
 let UPCOMING = [];
 const EV_CATS = { wild: '🌿 Salvajes', raid: '⚔️ Incursiones', egg: '🥚 Huevos', research: '📋 Investigación', special: '⏰ Horas y días especiales' };
 const dexOf = img => { const m = String(img || '').match(/(?:\/pm|pokemon_icon_|poke_capture_)0*(\d+)/); return m ? +m[1] : 0; };
+/* Si cambia la dirección de las imágenes, se reconoce por el nombre (en inglés, casi siempre igual que en español) */
+const NAME_EN = { typenull: 772, greattusk: 984, screamtail: 985, brutebonnet: 986, fluttermane: 987, slitherwing: 988, sandyshocks: 989, irontreads: 990, ironbundle: 991, ironhands: 992, ironjugulis: 993, ironmoth: 994, ironthorns: 995, roaringmoon: 1005, ironvaliant: 1006, walkingwake: 1009, ironleaves: 1010, gougingfire: 1020, ragingbolt: 1021, ironboulder: 1022, ironcrown: 1023 };
+let nameIds = null;
+function idByName(name) {
+  if (typeof name !== 'string' || !RAW) return 0;
+  if (!nameIds) nameIds = new Map([...RAW.P.map(p => [squash(p[1]), p[0]]), ...Object.entries(NAME_EN)]);
+  const base = name.replace(/\(.*?\)/g, '').replace(/ (wearing|in|with) .*$/i, '').replace(/\b(Shadow|Mega|Primal|Alolan|Galarian|Hisuian|Paldean|Dynamax|Gigantamax|Therian|Incarnate|Origin|Altered|Formes?|Form)\b/g, '').trim();
+  return nameIds.get(squash(base)) || nameIds.get(squash(base.replace(/ [XYZ]$/, ''))) || nameIds.get(squash(base.split(' ')[0])) || nameIds.get(squash(base.split(' ').pop())) || 0;
+}
+const dexId = x => dexOf(x.image) || idByName(x.name);
 const fdate = d => d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
 const ftime = d => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 const TIER = { '1-Star Raids': 'Incursión 1★', '3-Star Raids': 'Incursión 3★', '5-Star Raids': 'Incursión 5★', 'Mega Raids': 'Megaincursión' };
@@ -912,9 +965,13 @@ function cleanLive(d) {
   if (!d || typeof d !== 'object') return null;
   const at = +d.at || 0, ats = d.ats || {}, txt = v => typeof v === 'string' ? v : '';
   // Incursiones, huevos e investigación no traen fechas: con más de una semana ya no sirven
-  const fresh = k => Date.now() - (+ats[k] || at) < 7 * 864e5;
+  // Tampoco si Leek Duck se ha quedado parado: siempre hay incursiones en marcha y algún evento reciente, y la lista cambia cada semana
+  const now = Date.now(), chg = d.chg || {}, same = k => now - (+chg[k] || now);
+  const near = (e, type) => { const st = +new Date(e.start || NaN), en = +new Date(e.end || NaN); return type ? e.eventType === type && st < now + 2 * 864e5 && en > now - 2 * 864e5 : st > now - 10 * 864e5 && st < now + 2 * 864e5; };
+  const stopped = arr(d.ev).length > 0 && (same('ev') > 14 * 864e5 || !arr(d.ev).some(e => near(e, 'raid-battles') || near(e)));
+  const fresh = k => now - (+ats[k] || at) < 7 * 864e5 && !stopped && !(k === 'rd' && same('rd') > 10 * 864e5);
   return {
-    at, ats,
+    at, ats, stopped,
     ev: arr(d.ev).map(e => {
       const x = e.extraData || {}, sp = x.spotlight, cd = x.communityday;
       return { ...e, name: txt(e.name) || 'Evento', link: /^https:/.test(e.link) ? e.link : '', extraData: {
@@ -929,10 +986,10 @@ function cleanLive(d) {
 function rawLive() { try { const d = JSON.parse(localStorage.getItem('pdxl_live') || 'null'); return d && typeof d === 'object' ? d : null; } catch { return null; } }
 const cachedLive = () => cleanLive(rawLive());
 async function fetchLive() {
-  const old = rawLive() || {}, now = Date.now(), raw = { at: old.at || 0, ats: { ...old.ats } };
+  const old = rawLive() || {}, now = Date.now(), raw = { at: old.at || 0, ats: { ...old.ats }, chg: { ...old.chg } };   // chg: última vez que cambió cada lista
   let good = 0;
   const jobs = Object.entries(LIVE_FILES).map(async ([k, f]) => {
-    try { const v = await getJSON(SD + f + '.min.json'); if (!Array.isArray(v)) throw new Error('formato'); raw[k] = v; raw.ats[k] = now; good++; }
+    try { const v = await getJSON(SD + f + '.min.json'); if (!Array.isArray(v)) throw new Error('formato'); if (!raw.chg[k] || JSON.stringify(v) !== JSON.stringify(old[k])) raw.chg[k] = now; raw[k] = v; raw.ats[k] = now; good++; }
     catch { raw[k] = old[k] || []; raw.ats[k] = +(old.ats?.[k] || old.at || 0); }   // si uno falla, se usa el último que se guardó
   });
   let manual = null;
@@ -943,34 +1000,67 @@ async function fetchLive() {
   if (good) { raw.at = now; try { localStorage.setItem('pdxl_live', JSON.stringify(raw)); } catch {} }
   return { data: raw.at ? cleanLive(raw) : null, manual, ok: good === 4 };
 }
-/* Debuts automáticos: si un Pokémon de la lista UNRELEASED ya sale en el juego, deja de ocultarse.
-   Se recuerda en el móvil y en Firebase (campo «rel»), para que los dos veáis los mismos. */
-const RELEASED = new Set();
-function addReleased(ids) {
-  const fresh = ids.map(Number).filter(id => UNRELEASED.includes(id) && !UNTRADEABLE.includes(id) && !RELEASED.has(id));
-  fresh.forEach(id => { RELEASED.add(id); HIDDEN.delete(id); });
-  if (fresh.length) store.set('rel', [...RELEASED]);
-  return fresh.length > 0;
+/* Debuts: un Pokémon de la lista UNRELEASED (o posterior al 1025) deja de ocultarse si ya sale en el juego, si llega su fecha
+   en DEBUTS o si uno de los dos pulsa «Ya ha salido en GO». Se guarda en Firebase (campo «rel»), para que los dos veáis los mismos. */
+const REL_AUTO = new Set([].concat(store.get('rel', []) || []).map(Number)), REL_PUB = new Set();
+const canRelease = id => (UNRELEASED.includes(id) || id > LAST_ID && id < 2000) && !UNTRADEABLE.includes(id);
+const releasedIds = () => [...new Set([...REL_AUTO, ...REL_PUB, ...TRAINERS.flatMap(t => Object.keys(D(t).rel).map(Number))])].filter(canRelease);
+const isReleased = id => REL_AUTO.has(id) || REL_PUB.has(id) || TRAINERS.some(t => D(t).rel[id]);
+let relSig = '';
+/* Ajusta lo que se oculta. Devuelve true si ha cambiado algo. */
+function syncHidden() {
+  const ids = releasedIds(), sig = ids.sort((a, b) => a - b).join();
+  UNRELEASED.forEach(id => ids.includes(id) ? HIDDEN.delete(id) : HIDDEN.add(id));
+  const ch = sig !== relSig; relSig = sig; return ch;
 }
-function releaseFromLive(data) {
-  const seen = arr(store.get('rel', []).map?.(id => ({ id }))).map(x => x.id);
+function releaseFromLive(data, manual) {
+  const now = Date.now(), seen = DEBUTS.filter(([, d]) => new Date(d) <= now).map(([id]) => id);
   if (data) {
-    const now = Date.now(), see = b => seen.push(dexOf(b.image));
+    const see = b => seen.push(dexId(b));
     data.rd.forEach(see); data.eg.forEach(see); data.rs.forEach(t => t.rewards.forEach(see));
     data.ev.forEach(e => {
       if (!e.start || new Date(e.start) > now || (e.end && new Date(e.end) < now)) return;
       const x = e.extraData; [...x.raidbattles.bosses, ...x.spotlight.list, ...x.communityday.spawns].forEach(see);
     });
   }
-  addReleased(seen);
+  if (manual && new Date(manual.desde + 'T00:00') <= now) manual.items.forEach(i => seen.push(i.id));
+  const n = REL_AUTO.size; seen.filter(canRelease).forEach(id => REL_AUTO.add(id));
+  if (REL_AUTO.size > n) store.set('rel', [...REL_AUTO]);
+  syncHidden();
 }
 function shareReleased() {
-  const me = state.me; if (!me || !state.loaded[me]) return;
-  const rel = {}; RELEASED.forEach(id => { if (!D(me).rel[id]) rel[id] = true; });
+  const me = state.me; if (!me || !TRAINERS.every(t => state.loaded[t])) return;
+  const rel = {}; REL_AUTO.forEach(id => { if (canRelease(id) && !TRAINERS.some(t => D(t).rel[id])) rel[id] = true; });
   if (!Object.keys(rel).length) return;
   Object.assign(D(me).rel, rel);
   docRef(me).set({ rel }, { merge: true }).catch(e => console.warn('Debuts:', e));
 }
+/* Botón «Ya ha salido en GO» del buscador */
+function hiddenMatches() {
+  const q = squash(state.q), n = /^\d+$/.test(q) ? +q : 0;
+  if (!n && q.length < 3) return [];
+  const out = RAW.P.filter(p => HIDDEN.has(p[0]) && canRelease(p[0]) && (n ? p[0] === n : squash(p[1]).includes(q))).map(p => ({ id: p[0], name: p[1] }));
+  if (n > LAST_ID && n < 2000 && !BY_ID.has(n) && !EXTRA[n]?.skip) out.push({ id: n, name: EXTRA[n]?.row?.[1] || `el n.º ${n}` });
+  return out.slice(0, 3);
+}
+async function releaseByHand(id) {
+  if (!canWrite()) return;
+  if (id > LAST_ID && !EXTRA[id]) {
+    toast('Buscando sus datos…', 12000);
+    let ok = false; try { ok = await loadExtra(id); } catch { return toast(navigator.onLine ? 'PokeAPI todavía no tiene los datos de ese Pokémon. Prueba más adelante.' : 'Hace falta conexión para añadirlo', 4500); }
+    if (!ok) { render(); return toast('Ese Pokémon es singular: no se puede intercambiar', 4000); }
+  }
+  const me = state.me, name = EXTRA[id]?.row?.[1] || RAW.P.find(p => p[0] === id)?.[1];
+  if (!confirm(`¿${name} ya ha salido en Pokémon GO? Aparecerá en la Pokédex de los dos.`)) return $('#toast').classList.add('hidden');
+  const put = on => {
+    if (on) D(me).rel[id] = true; else delete D(me).rel[id];
+    docRef(me).set({ rel: { [id]: on ? true : FV.delete() } }, { merge: true }).catch(e => toast('⚠️ No se pudo guardar: ' + (e.code || e.message)));
+    applyLive(); render();
+  };
+  put(true);
+  toastAction(`🆕 ${name} añadido a la Pokédex`, 'Deshacer', () => { put(false); toast('↩️ Deshecho'); });
+}
+$('#empty').onclick = e => { const b = e.target.closest('[data-rel]'); if (b) releaseByHand(+b.dataset.rel); };
 function buildLive(data, manual) {
   EV = new Map(); UPCOMING = [];
   const add = (id, t, c, sh = false) => { if (!BY_ID.has(id)) return; const a = EV.get(id) || []; if (!a.some(x => x.t === t)) a.push({ t, c, sh }); EV.set(id, a); };
@@ -978,22 +1068,22 @@ function buildLive(data, manual) {
   if (data) {
     // Las incursiones de 5★ y mega de un evento que ya terminó no cuentan, aunque sigan en la lista
     const over = new Set(), on = new Set();
-    data.ev.forEach(e => { const en = new Date(e.end || NaN), st = new Date(e.start || NaN); if (!isNaN(en)) e.extraData.raidbattles.bosses.forEach(b => (en < now ? over : st <= now ? on : new Set()).add(dexOf(b.image))); });
+    data.ev.forEach(e => { const en = new Date(e.end || NaN), st = new Date(e.start || NaN); if (!isNaN(en)) e.extraData.raidbattles.bosses.forEach(b => (en < now ? over : st <= now ? on : new Set()).add(dexId(b))); });
     data.rd.forEach(r => {
-      const id = dexOf(r.image), sh = /^Shadow /.test(r.name);
+      const id = dexId(r), sh = /^Shadow /.test(r.name);
       if (/^(5|Mega)/.test(r.tier) && over.has(id) && !on.has(id)) return;
       const t = TIER[r.tier] || 'Incursión'; add(id, sh ? t.replace('Incursión', 'Incursión oscura') : t, 'raid', sh);
     });
-    (data.eg || []).forEach(e => add(dexOf(e.image), `Huevo ${e.eggType}${e.isAdventureSync ? ' de Sincroaventura' : ''}${e.isGiftExchange ? ' de regalo' : ''}`, 'egg'));
-    (data.rs || []).forEach(t => (t.rewards || []).forEach(r => add(dexOf(r.image), 'Investigación: ' + trTask(t.text), 'research')));
+    (data.eg || []).forEach(e => add(dexId(e), `Huevo ${e.eggType}${e.isAdventureSync ? ' de Sincroaventura' : ''}${e.isGiftExchange ? ' de regalo' : ''}`, 'egg'));
+    (data.rs || []).forEach(t => (t.rewards || []).forEach(r => add(dexId(r), 'Investigación: ' + trTask(t.text), 'research')));
     (data.ev || []).forEach(e => {
       if (!e.start || !e.end) return;
       const st = new Date(e.start), en = new Date(e.end);
       if (isNaN(st) || en < now) return;
       const x = e.extraData || {}, mons = [];
-      (x.raidbattles?.bosses || []).forEach(b => mons.push([dexOf(b.image), 'raid', 'Incursión']));
-      (x.spotlight?.list || (x.spotlight ? [x.spotlight] : [])).forEach(b => mons.push([dexOf(b.image), 'special', 'Hora destacada']));
-      (x.communityday?.spawns || []).forEach(b => mons.push([dexOf(b.image), 'special', 'Día de la Comunidad']));
+      (x.raidbattles?.bosses || []).forEach(b => mons.push([dexId(b), 'raid', 'Incursión']));
+      (x.spotlight?.list || (x.spotlight ? [x.spotlight] : [])).forEach(b => mons.push([dexId(b), 'special', 'Hora destacada']));
+      (x.communityday?.spawns || []).forEach(b => mons.push([dexId(b), 'special', 'Día de la Comunidad']));
       const ev = { name: trEv(e.name), link: e.link, start: st, end: en, type: e.eventType, mons: [...new Map(mons.filter(m => BY_ID.has(m[0])).map(m => [m[0], m])).values()], spawns: !!x.generic?.hasSpawns };
       if (st <= week) {           // empieza antes de una semana: cuenta como «esta semana»
         if (['go-battle-league', 'season', 'go-pass'].includes(e.eventType)) return;
@@ -1015,10 +1105,14 @@ function buildLive(data, manual) {
   }
   UPCOMING.sort((a, b) => a.start - b.start);
   LEG_RAIDS = legendRaids(data, manual);
+  const all = data ? [...data.rd, ...data.eg] : [], bad = all.filter(x => !dexId(x)).length;
+  LIVE_WARN = data?.stopped ? 'Leek Duck lleva días sin actualizarse. Hasta que vuelva, no se muestran incursiones, huevos ni investigación.'
+    : all.length && bad > all.length / 2 ? 'Leek Duck ha cambiado sus datos y no se reconocen muchos Pokémon: puede faltar parte de la lista.'
+    : !data && !liveBusy && RAW && liveTried ? 'No se han podido cargar los eventos. Se volverá a intentar al abrir la app con conexión.' : '';
   EVENT = (EV.size || active.length) ? { active, updated: data ? new Date(data.at) : null } : null;
 }
 /* 👑 Legendarios en incursiones esta semana (activos o que empiezan en menos de 7 días) */
-let LEG_RAIDS = [];
+let LEG_RAIDS = [], LIVE_WARN = '', liveTried = false;
 function legendRaids(data, manual) {
   const now = Date.now(), week = now + 7 * 864e5, out = new Map(), ended = new Set();
   const put = (id, r) => { if (!LEGEND.has(id) || !BY_ID.has(id)) return; const p = out.get(id); if (!p || (r.start || 0) < (p.start || 0)) out.set(id, r); };
@@ -1027,10 +1121,10 @@ function legendRaids(data, manual) {
       const bosses = e.extraData?.raidbattles?.bosses || []; if (!bosses.length || !e.start || !e.end) return;
       const st = new Date(e.start), en = new Date(e.end); if (isNaN(st) || isNaN(en)) return;
       const kind = /Shadow/i.test(e.name) ? 'shadow' : /Mega/i.test(e.name) ? 'mega' : 'raid';
-      bosses.forEach(b => { const id = dexOf(b.image); if (en < now) { ended.add(id); return; } if (st > week) return; put(id, { id, kind, start: st > now ? st : null, end: en }); });
+      bosses.forEach(b => { const id = dexId(b); if (en < now) { ended.add(id); return; } if (st > week) return; put(id, { id, kind, start: st > now ? st : null, end: en }); });
     });
     /* La lista de incursiones de Leek Duck no trae fechas: solo vale si no es de un evento que ya terminó */
-    (data.rd || []).forEach(r => { const id = dexOf(r.image); if (out.has(id) || ended.has(id)) return; put(id, { id, kind: /^Shadow /.test(r.name) ? 'shadow' : /Mega/.test(r.tier) ? 'mega' : 'raid', start: null, end: null }); });
+    (data.rd || []).forEach(r => { const id = dexId(r); if (out.has(id) || ended.has(id)) return; put(id, { id, kind: /^Shadow /.test(r.name) ? 'shadow' : /Mega/.test(r.tier) ? 'mega' : 'raid', start: null, end: null }); });
   }
   if (manual) manual.items.forEach(it => { if (/incursi/i.test(it.como) && !out.has(it.id)) put(it.id, { id: it.id, kind: /oscur/i.test(it.como) ? 'shadow' : /mega/i.test(it.como) ? 'mega' : 'raid', start: null, end: new Date(manual.hasta + 'T22:00') }); });
   return [...out.values()].sort((a, b) => (a.start || 0) - (b.start || 0) || a.id - b.id);
@@ -1076,7 +1170,7 @@ const artOf = key => { const x = BY_KEY.get(key); return ART(x ? (x.pid || x.id)
 
 /* ================= ESTADO ================= */
 const FIELDS = ['lucky', 'luckyAt', 'extra', 'prio', 'notes', 'meet', 'year'];
-const emptyT = () => ({ lucky: {}, luckyAt: {}, extra: {}, prio: {}, notes: {}, meet: {}, year: {}, friend: null, backups: {}, backupAt: 0, pub: null, gUsed: 0, dust: 0, rel: {} });
+const emptyT = () => ({ lucky: {}, luckyAt: {}, extra: {}, prio: {}, notes: {}, meet: {}, year: {}, friend: null, backups: {}, backupAt: 0, pub: null, gUsed: 0, dust: 0, rel: {}, seen: 0 });
 const state = {
   me: null, other: null,
   data: { Dapica03: emptyT(), Rulotgar: emptyT() },
@@ -1093,7 +1187,7 @@ const P = (t, key) => !!D(t).prio[key];
 const M = (t, key) => !!D(t).meet[key];
 const NOTE = (t, key) => D(t).notes[key] || '';
 const YR = (t, key) => D(t).year[key] || '';
-const OLD = (t, key) => X(t, key) > 0 && YR(t, key) !== '2019' && parseInt(YR(t, key), 10) <= oldRule().year;   // copia con suerte garantizada (si quedan intercambios garantizados)
+const OLD = (t, key) => X(t, key) > 0 && !YEAR_VAGUE[YR(t, key)] && parseInt(YR(t, key), 10) <= oldRule().year;   // copia con suerte garantizada (si quedan intercambios garantizados)
 /* 🧬 Si tiene con suerte una preevolución, evolucionándola consigue esta con suerte */
 function evoFrom(t, s) {
   if (L(t, s.key)) return null;
@@ -1120,7 +1214,7 @@ function friendInfo() {
   return (a.updated || 0) >= (b.updated || 0) ? a : b;
 }
 function tradeCost(ids) {
-  const lv = friendInfo().level || 'best', special = ids.some(id => SPECIAL.has(id));
+  const fl = friendInfo().level, lv = COST[fl] ? fl : 'best', special = ids.some(id => SPECIAL.has(id));
   return { n: COST[lv][special ? 2 : 0], special, lv };
 }
 
@@ -1244,9 +1338,14 @@ function setPublic(cfg) {
   if (cfg.on) publishNow(); else pubRef(state.me).set({ on: false, name: state.me, faltan: '', cambio: {} }).catch(() => {});
 }
 const publicLink = t => `${APP_URL}?ver=${encodeURIComponent(t)}`;
-function openWhatsApp(text, phone) { window.open(`https://wa.me/${(phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(text)}`, '_blank'); }
+/* Acepta «600 000 000», «+34 600…» o «0034 600…». Un número español sin prefijo lleva el 34. */
+function waNumber(v) { const n = String(v || '').replace(/\D/g, '').replace(/^00/, ''); return /^[67]\d{8}$/.test(n) ? '34' + n : n; }
+/* Acepta «@usuario», «usuario» o el enlace completo */
+const tgUser = v => (String(v || '').trim().replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i, '').match(/^@?(\w{4,})/) || [])[1] || '';
+function openWhatsApp(text, phone) { window.open(`https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(text)}`, '_blank'); }
 async function openTelegram(text, user, url) {
-  if (user) { try { await navigator.clipboard.writeText(text); toast('Mensaje copiado: pégalo en el chat', 3500); } catch {} window.open(`https://t.me/${user.replace(/^@/, '')}`, '_blank'); }
+  user = tgUser(user);
+  if (user) { try { await navigator.clipboard.writeText(text); toast('Mensaje copiado: pégalo en el chat', 3500); } catch {} window.open(`https://t.me/${user}`, '_blank'); }
   else window.open(`https://t.me/share/url?url=${encodeURIComponent(url || APP_URL)}&text=${encodeURIComponent(text)}`, '_blank');
 }
 /* Marcar / desmarcar con suerte. stamp = guardar la fecha (para «Novedades»). Al conseguirlo, sale de la quedada. */
@@ -1270,21 +1369,23 @@ function setLucky(map, stamp = true) {
 const toggleLucky = key => setLucky({ [key]: !L(state.me, key) });
 
 function subscribe() {
+  state.slow = false; setTimeout(() => { if (state.me && !dataShown()) { state.slow = true; render(); } }, 10000);
   unsubs.forEach(u => u()); unsubs = [];
   TRAINERS.forEach(t => {
     let checked = false;
     unsubs.push(docRef(t).onSnapshot({ includeMetadataChanges: true }, snap => {
       const d = snap.data() || {}, x = emptyT();
       for (const f of FIELDS) if (d[f] && typeof d[f] === 'object') for (const [k, v] of Object.entries(d[f])) if (v) x[f][k] = v;
-      x.friend = d.friend || null; x.backups = d.backups || {}; x.backupAt = d.backupAt || 0; x.pub = d.pub || null; x.gUsed = d.gUsed || 0; x.dust = d.dust || 0; x.rel = d.rel && typeof d.rel === 'object' ? d.rel : {};
+      x.friend = d.friend || null; x.backups = d.backups || {}; x.backupAt = d.backupAt || 0; x.pub = d.pub || null; x.gUsed = d.gUsed || 0; x.dust = d.dust || 0; x.rel = d.rel && typeof d.rel === 'object' ? { ...d.rel } : {}; x.seen = +d.seen || 0;
       state.data[t] = x;
       if (!snap.metadata.fromCache) state.loaded[t] = true;
       if (snap.exists || !snap.metadata.fromCache) state.ready[t] = true;
-      if (addReleased(Object.keys(x.rel))) applyLive();
-      if (t === state.me) shareReleased();
+      if (syncHidden()) { applyLive(); loadExtras(); }
+      shareReleased();
       if (!checked && t === state.me && !snap.metadata.fromCache && SPECIES.length) {
         checked = true;
         applyVideoImport(d);
+        if (!x.seen) setSeen(seenAt());
         setTimeout(() => checkAchievements(true), 800);
         setTimeout(weeklyBackup, 2500);
         setTimeout(checkPublic, 3500);
@@ -1339,7 +1440,6 @@ auth.onAuthStateChanged(async user => {
   $('#meName').textContent = trainer;
   document.querySelector('[data-view="other"]').textContent = `Le faltan a ${state.other}`;
   $('#oextraTxt').textContent = state.other;
-  if (store.get('seen_' + trainer, null) === null) store.set('seen_' + trainer, Date.now());
   dataReady.then(subscribe); scheduleRender();
 });
 
@@ -1354,8 +1454,6 @@ function applyBodyClasses() {
 /* ================= FILTROS Y LISTA ================= */
 function buildControls() {
   const reg = $('#fRegion');
-  reg.innerHTML = `<option value="all">🌐 Todas las regiones</option>` + REGIONS.map(r => `<option value="${r[0]}">${r[1]}</option>`).join('');
-  reg.value = state.region;
   $('#fType').innerHTML = `<option value="all">Todos los tipos</option>` + TYPES.map((t, i) => `<option value="${i}">${t[0]}</option>`).join('');
   $('#fType').value = state.type; $('#fSort').value = state.sort;
   reg.onchange = e => { state.region = e.target.value; store.set('region', state.region); render(); scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -1470,6 +1568,7 @@ function render() {
   if (!state.me || !SPECIES.length) return;
   if (!dataShown()) {
     $('#loading').innerHTML = state.failed ? `⚠️ No se pudieron cargar tus datos (${esc(state.failed)}). Recarga la página.`
+      : navigator.onLine && state.slow ? '📡 Está tardando demasiado. Puede que tu wifi o tus datos no tengan internet. Se cargará solo en cuanto haya conexión.<br><button class="btn" style="max-width:200px;margin:14px auto 0" onclick="location.reload()">🔄 Reintentar</button>'
       : navigator.onLine ? '<div class="spin"></div>Cargando vuestros datos…' : '📡 Sin conexión. Conéctate una vez para cargar vuestros datos en este móvil.';
     return;
   }
@@ -1507,7 +1606,9 @@ function renderDex() {
   const list = state.list = filtered();
   $('#grid').innerHTML = list.map(cardHTML).join('');
   $('#empty').classList.toggle('hidden', list.length > 0);
-  $('#empty').textContent = state.q.trim() ? '🔍 Ningún Pokémon coincide con la búsqueda y estos filtros.' : '🎉 ¡Nada pendiente con estos filtros!';
+  const hid = !list.length && state.q.trim() ? hiddenMatches() : [];
+  $('#empty').innerHTML = hid.length ? hid.map(h => `<p>🔒 <b>${esc(h.name[0].toUpperCase() + h.name.slice(1))}</b> no figura como estrenado en Pokémon GO.</p><button class="btn pri" data-rel="${h.id}">🆕 Ya ha salido en GO</button>`).join('')
+    : state.q.trim() ? '🔍 Ningún Pokémon coincide con la búsqueda y estos filtros.' : '🎉 ¡Nada pendiente con estos filtros!';
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   document.querySelectorAll('#extraChips .chip').forEach(b => b.classList.toggle('on', b.dataset.x === state.xf));
   $('#sumCount').textContent = list.length;
@@ -1660,8 +1761,9 @@ async function shareText(items, title, cp = () => '') {
 }
 /* Para la imagen compartida: con CORS (si no, el lienzo no deja exportar). Si la copia guardada no sirve, se pide otra vez con otra URL. */
 function loadImg(src) {
-  const one = u => new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
-  return one(src).then(i => i || one(src + (src.includes('?') ? '&' : '?') + 'cors=1'));
+  let late = false;   // si no llega en 20 s, se dibuja sin ella
+  const one = u => new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); setTimeout(() => { late = true; res(null); }, 20000); i.src = u; });
+  return one(src).then(i => i || late ? i : one(src + (src.includes('?') ? '&' : '?') + 'cors=1'));
 }
 async function shareImage(items, title, cp = () => '', evo = () => '') {
   toast('Preparando imagen…', 4000);
@@ -1697,9 +1799,23 @@ async function shareCanvas(c, title, name = 'pokedex-suerte.png') {
   try { blob = await new Promise(r => c.toBlob(r, 'image/png')); } catch { blob = null; }
   if (!blob) return toast('⚠️ No se pudo crear la imagen');
   const file = new File([blob], name, { type: 'image/png' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title }); return; }
+    catch (e) {
+      if (e.name === 'AbortError') return;
+      // Si la imagen tarda, el móvil exige otro toque para abrir el menú de compartir
+      if (e.name === 'NotAllowedError') return shareReady(file, title);
+    }
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   toast('Imagen descargada');
+}
+function shareReady(file, title) {
+  $('#toast').classList.add('hidden');
+  const url = URL.createObjectURL(file);
+  openDlg('share', `<div class="sheet"><div class="sh-head"><h3>📷 Imagen lista</h3><button class="ibtn" data-close>${icon('x')}</button></div>
+    <div class="sh-body"><img src="${url}" alt="" style="display:block;max-width:100%;max-height:46vh;margin:0 auto;border-radius:12px"><button class="btn tg" id="shGo" style="padding:14px;font-size:15px">📤 Enviar (Telegram, WhatsApp…)</button></div></div>`);
+  $('#shGo').onclick = async () => { try { await navigator.share({ files: [file], title }); closeDlg(); } catch (e) { if (e.name !== 'AbortError') toast('⚠️ No se pudo abrir el menú de compartir'); } };
 }
 /* 🔄 Imagen de intercambio: lo que tienes para él | lo que él tiene para ti (antiguas 🕰️ primero) */
 function tradeLists() {
@@ -1754,14 +1870,20 @@ function openDlg(name, html) {
 }
 function closeDlg(fromPop) {
   if (!currentDlg) return;
-  saveNoteIfAny();
+  if (!fromPop && dlgBack && currentDlg === 'detail') return history.back();
+  dlgBack = null; saveNoteIfAny();
   currentDlg = null; state.detail = null;
   $('#dlg').classList.add('hidden'); $('#dlg').innerHTML = '';
   document.body.style.overflow = '';
   if (!fromPop && history.state?.dlg) history.back();
   retryUpdate();
 }
-window.addEventListener('popstate', () => closeDlg(true));
+/* Una ficha abierta desde la lista de eventos vuelve a la lista al cerrarla o al pulsar «Atrás» */
+let dlgBack = null;
+window.addEventListener('popstate', () => {
+  if (dlgBack && currentDlg === 'detail') { const f = dlgBack; dlgBack = null; saveNoteIfAny(); state.detail = null; f(); return; }
+  closeDlg(true);
+});
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' || e.target.closest('[data-close]')) closeDlg(); });
 $('#dlg').addEventListener('click', e => {
   const g = e.target.closest('[data-lgot]'); if (g) { const k = g.dataset.lgot; undoable(`🍀 ¡${nameOf(k)} con suerte!`, () => setLucky({ [k]: true })); vib(); confetti(); return; }
@@ -1852,7 +1974,7 @@ function renderDetail(force) {
       <div class="stepper"><div class="l">🔁 Copias que tengo para cambiar<small>${ot} tiene: ${X(ot, k)}${YR(ot, k) ? ` (de ${yrLabel(YR(ot, k))})` : ''}</small></div>
         <div class="c"><button data-ex="-1">−</button><b>${X(me, k)}</b><button data-ex="1">+</button></div></div>
       ${X(me, k) ? `<div class="stepper"><div class="l">🕰️ Año de mi copia más antigua<small class="old-tip">${OLD(me, k) ? `🍀 De ${oldRule().year} o antes: suerte garantizada si te quedan intercambios garantizados (máx. ${oldRule().max})` : 'Cuanto más antigua, más probabilidad de suerte'}</small></div>
-        <select class="yrsel" id="yrSel">${(YR(me, k) === '2019' ? [...YEARS, YEAR_OLD] : YEARS).map(([v, l]) => `<option value="${v}" ${YR(me, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+        <select class="yrsel" id="yrSel">${(YEAR_VAGUE[YR(me, k)] ? [...YEARS, [YR(me, k), YEAR_VAGUE[YR(me, k)] + ' (elige el año)']] : YEARS).map(([v, l]) => `<option value="${v}" ${YR(me, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
       <div><p class="sec-t">📝 Mi nota</p>
         <textarea class="note" id="myNote" data-key="${k}" placeholder="Ej.: tengo uno de 2017, pedírselo a ${ot}…">${esc(NOTE(me, k))}</textarea>
         ${onote ? `<div class="note-o"><b>${ot}:</b> ${esc(onote)}</div>` : ''}</div>
@@ -1882,8 +2004,11 @@ $('#dlg').addEventListener('touchend', e => {
 }, { passive: true });
 
 /* ================= QUEDADA ================= */
+/* Hasta cuándo se han visto las novedades: vale para todos tus móviles (campo «seen») */
+const seenAt = () => Math.max(D(state.me).seen, +store.get('seen_' + state.me, 0) || 0) || Date.now();
+function setSeen(at) { const me = state.me; D(me).seen = at; store.set('seen_' + me, at); docRef(me).set({ seen: at }, { merge: true }).catch(e => console.warn('Novedades:', e)); }
 function news() {
-  const seen = store.get('seen_' + state.me, Date.now());
+  const seen = seenAt();
   return Object.entries(D(state.other).luckyAt).filter(([k, t]) => t > seen && L(state.other, k) && BY_KEY.has(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 function updateMeetDot() {
@@ -1991,7 +2116,8 @@ let meetShowAll = false, newsAll = false;
 /* 🔥 Esta semana: quién debe capturar qué para el otro */
 const evShowAll = {};
 function eventSection() {
-  if (!EVENT) return '';
+  const warn = LIVE_WARN ? `<p class="evwarn">⚠️ ${esc(LIVE_WARN)}</p>` : '';
+  if (!EVENT) return warn ? `<div class="qsec"><h3>🔥 Esta semana en GO</h3>${warn}</div>` : '';
   const me = state.me, ot = state.other;
   const ev = SPECIES.filter(s => EV.has(s.id) && evCat(s, state.evCat));
   const forOther = ev.filter(s => L(me, s.key) && !L(ot, s.key) && !evoFrom(ot, s));     // tú lo tienes con suerte, a él le falta → captúralo tú
@@ -2005,7 +2131,7 @@ function eventSection() {
   const cats = Object.entries(EV_CATS).filter(([c]) => SPECIES.some(s => evCat(s, c)));
   const names = activeEvents();
   const leg = legendHTML(false);
-  return `<div class="qsec"><h3>🔥 Esta semana en GO <span>${SPECIES.filter(s => EV.has(s.id)).length} Pokémon</span></h3>
+  return `<div class="qsec"><h3>🔥 Esta semana en GO <span>${SPECIES.filter(s => EV.has(s.id)).length} Pokémon</span></h3>${warn}
     ${leg ? `<div class="legbar">${leg}</div>` : ''}
     ${names.length ? `<button class="evbtn" id="evAllBtn"><span>📅 Ver los ${names.length} eventos de esta semana</span><b>›</b></button>` : ''}
     <div class="evcats"><button data-evcat="" class="${state.evCat ? '' : 'on'}">Todo</button>${cats.map(([c, l]) => `<button data-evcat="${c}" class="${state.evCat === c ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -2030,7 +2156,10 @@ function openEvents() {
     }).join('')}
     <p class="evh">🟢 = ya ha empezado. La letra indica a quién le falta con suerte (${me[0]} = tú, ${ot[0]} = ${ot}). Toca un Pokémon para ver su ficha.</p></div></div>`);
 }
-$('#dlg').addEventListener('click', e => { const o = e.target.closest('[data-evopen]'); if (o) openDetail(o.dataset.evopen); });
+$('#dlg').addEventListener('click', e => { const o = e.target.closest('[data-evopen]'); if (!o) return;
+  const y = $('#dlg .sh-body').scrollTop; openDetail(o.dataset.evopen);
+  dlgBack = () => { openEvents(); $('#dlg .sh-body').scrollTop = y; };
+});
 /* 🗓️ Próximos eventos (3 semanas): qué Pokémon que os faltan traen */
 function upcomingSection() {
   if (!UPCOMING.length) return '';
@@ -2085,6 +2214,7 @@ function renderMeet() {
       <div class="qlist">${topFor(me).map((r, i) => `<div class="qi" data-open="${r.s.key}"><span class="rank">${i + 1}</span><img loading="lazy" src="${ART(r.s.id)}" alt=""><div class="n">${esc(r.s.name)}<div class="why">${r.why.map(w => `<i>${esc(w)}</i>`).join('')}</div></div></div>`).join('') || '<p class="tip">¡No hay nada pendiente!</p>'}</div>
     </div>
     <div class="qsec"><h3>🔄 Parejas sugeridas <span>${mirror.length} espejo · ${cross.length} cruzadas</span></h3>
+      <label class="frlv">Vuestro nivel de amistad (para el coste 💰)<select class="sel" id="frLv">${Object.entries(FRIEND_LEVELS).map(([v, l]) => `<option value="${v}" ${(friendInfo().level || 'best') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${cross.length ? `<p class="sec-t" style="margin:0">Cruzadas (según vuestras copias para cambiar)</p>
         ${cross.slice(0, 20).map(p => `<div class="pair">${side(p.give, `Tú das (x${X(me, p.give.key)})${OLD(me, p.give.key) ? ' 🕰️' : ''}`)}<span class="mid">⇄<br>${costTag([p.give.id, p.get.id])}</span>${side(p.get, `${ot} da (x${X(ot, p.get.key)})${OLD(ot, p.get.key) ? ' 🕰️' : ''}`)}
           </div>`).join('')}` :
@@ -2102,7 +2232,7 @@ function renderMeet() {
     // Lo que el otro ya tiene con suerte: tus copias de ese Pokémon ya no sirven y se borran (con Deshacer)
     // (salvo las que aún le sirven para evolucionar, p. ej. Charcadet si le falta Armarouge)
     const del = nw.filter(k => X(me, k) > 0 && !wants(ot, BY_KEY.get(k)));
-    store.set('seen_' + me, Date.now()); newsAll = false;
+    setSeen(Date.now()); newsAll = false;
     if (del.length) {
       const ch = { extra: {}, year: {} };
       del.forEach(k => { ch.extra[k] = null; if (D(me).year[k]) ch.year[k] = null; });
@@ -2112,6 +2242,7 @@ function renderMeet() {
   });
   $('#moreNews') && ($('#moreNews').onclick = () => { newsAll = !newsAll; renderMeet(); });
   $('#evAllBtn') && ($('#evAllBtn').onclick = openEvents);
+  $('#frLv').onchange = e => { if (!canWrite()) return; const friend = { ...D(me).friend, level: e.target.value, updated: Date.now() }; D(me).friend = friend; write({}, { friend }); };
   $('#tradeImg').onclick = shareTradeImage;
   $('#sharePairs') && ($('#sharePairs').onclick = async () => {
     const cr = cross.slice(0, 20).map(p => `• ${me} da ${p.give.name} (x${X(me, p.give.key)})${OLD(me, p.give.key) ? ' 🕰️' : ''} ⇄ ${ot} da ${p.get.name} (x${X(ot, p.get.key)})${OLD(ot, p.get.key) ? ' 🕰️' : ''}`);
@@ -2313,7 +2444,7 @@ $('#btnSettings').onclick = () => {
 };
 
 /* ================= CONEXIÓN Y SERVICE WORKER ================= */
-const setOnline = () => $('#offline').classList.toggle('hidden', navigator.onLine);
+const setOnline = () => { $('#offline').classList.toggle('hidden', navigator.onLine); if (state.me && SPECIES.length && !dataShown()) render(); };
 addEventListener('online', setOnline); addEventListener('offline', setOnline); setOnline();
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => state.theme === 'auto' && applyBodyClasses());
 /* 🆕 Actualización automática: la versión nueva se instala sola y se avisa al abrirla */
@@ -2371,7 +2502,8 @@ function startPublic() {
   $('#login').classList.add('hidden'); $('#app').classList.add('hidden'); $('#pub').classList.remove('hidden');
   $('#pub').innerHTML = '<div class="loading"><div class="spin"></div>Cargando…</div>';
   pubRef(PUBLIC).onSnapshot(snap => { pubState.data = snap.exists ? snap.data() : null;
-    const d = pubState.data; if (d && addReleased([...String(d.faltan || '').split(','), ...Object.keys(d.cambio || {})])) applyLive();
+    const d = pubState.data; if (d) [...String(d.faltan || '').split(','), ...Object.keys(d.cambio || {})].map(Number).filter(canRelease).forEach(id => REL_PUB.add(id));
+    if (syncHidden()) { applyLive(); loadExtras(); }
     renderPublic(); },
     () => { $('#pub').innerHTML = '<div class="empty">No se pudo cargar esta Pokédex.</div>'; });
 }

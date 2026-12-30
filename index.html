@@ -341,6 +341,10 @@ body.light .tbtn.on.p{color:#a16207} body.light .tbtn.on.q{color:#0369a1}
 .note-o{font-size:13px;color:var(--tx2);background:var(--bg);border:1px dashed var(--line2);border-radius:12px;padding:8px 10px;margin-top:6px}
 .regx{font-size:13px;background:rgba(20,184,166,.12);border:1px solid rgba(20,184,166,.4);color:#5eead4;border-radius:12px;padding:8px 10px}
 body.light .regx{color:#0f766e}
+.gen-tip{font-size:13px;background:rgba(236,72,153,.12);border:1px solid rgba(236,72,153,.45);color:#f9a8d4;border-radius:12px;padding:8px 10px}
+body.light .gen-tip{color:#be185d}
+.gm{font-weight:700}.gm.f{color:#f472b6}.gm.m{color:#60a5fa}
+body.light .gm.f{color:#be185d}body.light .gm.m{color:#1d4ed8}
 
 /* Quedada */
 .qsec{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
@@ -628,8 +632,8 @@ body.light .qi button.c1{color:#5b21b6}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '4.9.5';
-const APP_NEWS = 'Shedinja, Wyrdeer y Kleavor ya no salen como evoluciones, porque en Pokémon GO no se consiguen evolucionando. Si te faltan, ahora aparecen en los intercambios.';
+const APP_VERSION = '4.9.6';
+const APP_NEWS = 'La ficha avisa cuando un Pokémon solo evoluciona si es hembra o macho, como Salandit, Combee, Snorunt, Ralts o Burmy.';
 const DATA_VERSION = '2026-11-12';
 
 /* ================= CONFIGURACIÓN ================= */
@@ -664,6 +668,10 @@ const UNRELEASED = [
 /* En los juegos salen de una evolución, pero en GO no: Shedinja (de Nincada), Wyrdeer (de Stantler) y Kleavor (de Scyther).
    Van sueltos, sin familia evolutiva ni pista 🧬. Si GO añade alguna de estas evoluciones, se quita de aquí */
 const NO_EVO_GO = new Set([292, 899, 900]);
+/* Evoluciones que en GO solo consigue un género (f = hembra, m = macho). Pyroar, Meowstic, Oinkologne y Basculegion no van aquí:
+   cambia su aspecto, pero los dos géneros se registran con el mismo nombre */
+const GENDER_EVO = { 413: 'f', 414: 'm', 416: 'f', 475: 'm', 478: 'f', 758: 'f' };   // Wormadam, Mothim, Vespiquen, Gallade, Froslass, Salazzle
+const GENDER = { f: ['hembra', 'la hembra', '♀\uFE0E'], m: ['macho', 'el macho', '♂\uFE0E'] };
 const HIDDEN = new Set([...UNTRADEABLE, ...UNRELEASED]);
 /* Estrenos anunciados que Leek Duck no recoge: se muestran solos desde esa fecha (hora local) */
 const DEBUTS = [[746, '2027-01-19T10:00']];   // Wishiwashi: encuentros de Juego en equipo del evento «De pesca»
@@ -1208,6 +1216,22 @@ function evoNeeds(t, s) {
   });
   walk(s.id); return out;
 }
+/* ♀♂ Evoluciones que solo consigue un género */
+const genderOf = id => GENDER[GENDER_EVO[id]] || null;
+const genderMark = id => genderOf(id) ? ` <span class="gm ${GENDER_EVO[id]}">${genderOf(id)[2]}</span>` : '';
+const evoName = d => (genderOf(d.id) ? genderOf(d.id)[2] + ' ' : '') + d.name;   // delante, para que no se corte en las tarjetas
+function genderNote(s) {
+  const own = genderOf(s.id), from = BY_ID.get(s.from), B = d => `<b>${esc(d.name)}</b>`;
+  if (own) return `Solo sale de un ${from ? B(from) + ' ' : ''}<b>${own[0]}</b>.`;
+  const all = [], walk = id => (KIDS.get(id) || []).forEach(k => { all.push(BY_ID.get(k)); walk(k); });
+  walk(s.id);
+  const one = all.filter(d => genderOf(d.id)); if (!one.length) return '';
+  const free = all.filter(d => !genderOf(d.id) && d.from === one[0].from);   // p. ej. Glalie, que sale de los dos géneros
+  if (one.length > 1) { const t = one.map(d => `${genderOf(d.id)[1]} evoluciona a ${B(d)}`).join(' y '); return t[0].toUpperCase() + t.slice(1) + '.'; }
+  const g = genderOf(one[0].id);
+  return free.length ? `A ${B(one[0])} solo evoluciona <b>${g[1]}</b>. A ${free.map(B).join(' y ')}, los dos géneros.`
+    : `Solo evoluciona <b>${g[1]}</b> (a ${B(one[0])}).`;
+}
 /* ¿Le sirve a t una copia de s? Si no lo tiene con suerte, o si le falta alguna de sus evoluciones */
 const wants = (t, s) => !L(t, s.key) || evoNeeds(t, s).length > 0;
 /* Amistad: cada uno guarda la suya; vale la más reciente */
@@ -1536,7 +1560,7 @@ function pill(t, key) {
 /* Con 🔁 Tengo / Él tiene: si quien lo recibe ya lo tiene con suerte, se le pasa para evolucionarlo. Devuelve «Armarouge, Ceruledge» */
 function evoFor(s, to = state.xf === 'extra' ? state.other : state.xf === 'oextra' ? state.me : null) {
   if (!to || !L(to, s.key)) return '';
-  return evoNeeds(to, s).map(d => d.name).join(', ');
+  return evoNeeds(to, s).map(evoName).join(', ');
 }
 function cardHTML(s) {
   const me = state.me, ot = state.other, c = L(me, s.key);
@@ -1933,7 +1957,7 @@ function familyHTML(s) {
   return `<div><p class="sec-t">Familia evolutiva</p><div class="evo">` + cols.map((col, i) =>
     (i ? `<span class="evo-arrow">${icon('right')}</span>` : '') +
     `<div class="evo-col">${col.map(x => `<button class="evo-it ${x.id === s.id ? 'cur' : ''} ${L(state.me, x.key) ? 'c' : ''}" data-go="${x.key}">
-      <img loading="lazy" src="${ART(x.id)}" alt=""><span class="x">${esc(x.name)}</span><span style="color:var(--tx4)">${L(state.me, x.key) ? '🍀' : pad(x.id)}</span></button>`).join('')}</div>`
+      <img loading="lazy" src="${ART(x.id)}" alt=""><span class="x">${esc(x.name)}${genderMark(x.id)}</span><span style="color:var(--tx4)">${L(state.me, x.key) ? '🍀' : pad(x.id)}</span></button>`).join('')}</div>`
   ).join('') + `</div></div>`;
 }
 
@@ -1967,13 +1991,14 @@ function renderDetail(force) {
       <div class="dt-name"><div class="n">${esc(s.name)}</div><div class="m">${reg} · Generación ${s.gen}</div>
         <div class="dt-types">${s.types.map(typeTag).join('')}</div></div>
       ${REGIONAL[s.id] ? `<div class="regx">🌍 <b>Exclusivo regional:</b> ${esc(REGIONAL[s.id])}</div>` : ''}
+      ${genderNote(s) ? `<div class="gen-tip">⚥ ${genderNote(s)}</div>` : ''}
       ${EV.has(s.id) ? `<div class="regx" style="background:rgba(249,115,22,.12);border-color:rgba(249,115,22,.45);color:#fdba74">🔥 <b>Disponible esta semana:</b> ${esc(evHow(s))}</div>` : ''}
       ${whoRow(k)}
       <div class="trow">
         <button class="tbtn p ${P(me, k) ? 'on' : ''}" data-prio="${k}">⭐ ${P(me, k) ? 'Prioridad' : 'Dar prioridad'}</button>
       </div>
       ${P(ot, k) ? `<p class="tip">⭐ ${ot} también lo tiene como prioridad.</p>` : ''}
-      ${evoFrom(me, s) ? `<div class="evo-tip">🧬 Tienes <b>${esc(evoFrom(me, s).name)}</b> con suerte: si lo evolucionas, este sale con suerte sin intercambiar.</div>` : ''}
+      ${evoFrom(me, s) ? `<div class="evo-tip">🧬 Tienes <b>${esc(evoFrom(me, s).name)}</b> con suerte: si ${genderOf(s.id) ? `es <b>${genderOf(s.id)[0]}</b> y ` : ''}lo evolucionas, este sale con suerte sin intercambiar.</div>` : ''}
       <div class="stepper"><div class="l">🔁 Copias que tengo para cambiar<small>${ot} tiene: ${X(ot, k)}${YR(ot, k) ? ` (de ${yrLabel(YR(ot, k))})` : ''}</small></div>
         <div class="c"><button data-ex="-1">−</button><b>${X(me, k)}</b><button data-ex="1">+</button></div></div>
       ${X(me, k) ? `<div class="stepper"><div class="l">🕰️ Año de mi copia más antigua<small class="old-tip">${OLD(me, k) ? `🍀 De ${oldRule().year} o antes: suerte garantizada si te quedan intercambios garantizados (máx. ${oldRule().max})` : 'Cuanto más antigua, más probabilidad de suerte'}</small></div>
